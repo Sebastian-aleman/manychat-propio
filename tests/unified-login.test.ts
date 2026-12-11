@@ -123,3 +123,54 @@ describe("webhook de punta a punta con la cuenta del bot", () => {
     warn.mockRestore();
   });
 });
+
+describe("ecos dentro del campo messages (no existe message_echoes para suscribirse)", () => {
+  const payloadMensajes = (...items: unknown[]) => ({ object: "instagram", entry: [{ id: BOT, time: ahoraS(), messaging: items }] });
+
+  it("respuesta a mano desde Instagram (is_echo = true): se guarda como manual y pausa el bot", async () => {
+    const res = await enviar(payloadMensajes(dm("m-eco-1", "Te contesto yo", { eco: true })));
+    expect(res.status).toBe(200);
+
+    expect(n8n.pedirRespuesta).not.toHaveBeenCalled();
+    expect(cliente.enviarMensaje).not.toHaveBeenCalled();
+    const conv = repo.conversaciones.find((c) => c.ig_scoped_id === EVALUADOR);
+    expect(conv?.bot_pausado_hasta).toBeTruthy();
+    expect(new Date(conv!.bot_pausado_hasta!).getTime()).toBeGreaterThan(Date.now() + 11 * 3600 * 1000);
+    expect(repo.mensajes).toEqual([expect.objectContaining({ mid: "m-eco-1", direccion: "saliente", origen: "manual", texto: "Te contesto yo" })]);
+
+    // Mientras está pausado, un DM nuevo del evaluador no va a n8n.
+    await enviar(payloadMensajes(dm("m-6", "¿sigues ahí?")));
+    expect(n8n.pedirRespuesta).not.toHaveBeenCalled();
+    expect(cliente.enviarMensaje).not.toHaveBeenCalled();
+  });
+
+  it("el eco de la respuesta del bot no pausa nada (se reconoce por el mid)", async () => {
+    cliente.enviarMensaje.mockResolvedValueOnce({ messageId: "mid-del-bot", recipientId: EVALUADOR });
+    await enviar(payloadMensajes(dm("m-7", "hola")));
+    expect(cliente.enviarMensaje).toHaveBeenCalledTimes(1);
+
+    await enviar(payloadMensajes(dm("mid-del-bot", "¡Hola! Soy el bot.", { eco: true })));
+    const conv = repo.conversaciones.find((c) => c.ig_scoped_id === EVALUADOR);
+    expect(conv?.bot_pausado_hasta ?? null).toBeNull();
+    expect(repo.mensajes.filter((m) => m.origen === "manual")).toEqual([]);
+
+    // El bot sigue respondiendo.
+    await enviar(payloadMensajes(dm("m-8", "gracias")));
+    expect(n8n.pedirRespuesta).toHaveBeenCalledTimes(2);
+  });
+
+  it("el eco de la private reply de un comentario tampoco pausa el bot", async () => {
+    cliente.enviarPrivateReply.mockResolvedValueOnce({ messageId: "mid-private-reply", recipientId: EVALUADOR });
+    await enviar({ object: "instagram", entry: [{ id: BOT, time: ahoraS(), changes: [comentario()] }] });
+    await enviar(payloadMensajes(dm("mid-private-reply", "texto de la regla", { eco: true })));
+    expect(repo.mensajes.filter((m) => m.origen === "manual")).toEqual([]);
+  });
+
+  it("un mensaje con sender = la cuenta del bot sin is_echo también se trata como eco", async () => {
+    const item = dm("m-eco-2", "Escrito a mano", { eco: true });
+    delete (item.message as { is_echo?: boolean }).is_echo;
+    await enviar(payloadMensajes(item));
+    expect(n8n.pedirRespuesta).not.toHaveBeenCalled();
+    expect(repo.mensajes).toEqual([expect.objectContaining({ mid: "m-eco-2", origen: "manual" })]);
+  });
+});

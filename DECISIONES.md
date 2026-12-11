@@ -212,3 +212,14 @@ puntos 3, 19, 21, 27 y 58.
     - Un `entry.id` que no está en `cuentas` deja en el log de Vercel
       `[ruteo] cuenta desconocida <id>`: si en la prueba real aparece ese aviso con un ID
       distinto del `ig_user_id`, ahí está el ID que hay que registrar.
+69. **Ecos sin `message_echoes`.** No se puede suscribir ese campo, así que el código cuenta con que
+    los mensajes que salen de la cuenta llegan dentro de `messages` con `message.is_echo = true`
+    (y `sender.id` = la cuenta). Se trata como eco si `is_echo` es `true` **o** si `sender.id` es el
+    `ig_user_id` de la cuenta. Si el `mid` (o el mismo texto en los últimos 10 min) es de un envío de
+    la app —respuesta del bot o private reply— se ignora; si no, es una respuesta a mano: se guarda
+    con `origen = 'manual'` y se pausa el bot `PAUSA_BOT_HORAS`. Ya estaba así; se agregaron tests
+    de punta a punta por el webhook.
+    **Hay que confirmarlo en la prueba real:** contestar a mano desde la app de Instagram de
+    `sebas.pregunta` y revisar en el panel (Conversaciones) que el mensaje aparece como "manual" y
+    el bot queda pausado. Si Meta no manda esos ecos por `messages`, la app no puede detectar la
+    respuesta manual: el bot seguiría contestando y habría que pausarlo desde el panel.

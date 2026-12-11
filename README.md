@@ -32,7 +32,7 @@ Instagram ── webhook ──▶ POST /api/webhook/instagram
                       → busca regla → POST /{IG_ID}/messages {recipient:{comment_id}}
                       → POST /{comment_id}/replies (opcional) → envios_dm
 
-  campo "messages"  → eco de tu cuenta: si no lo mandó la app = respondiste a mano → pausa el bot
+  campo "messages"  → eco de tu cuenta (is_echo, dentro de messages): si no lo mandó la app = respondiste a mano → pausa el bot
                       → mensaje de alguien: guarda (mid único) → bot activo y no pausado?
                       → POST a n8n (timeout 25 s) → ≤ 24 h desde su último mensaje?
                       → POST /{IG_ID}/messages {recipient:{id}} → mensajes
