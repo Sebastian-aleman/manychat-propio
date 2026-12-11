@@ -9,7 +9,7 @@ export const maxDuration = 60;
 
 /**
  * Reprocesa comentarios atorados en "pendiente". Lo llama n8n cada 15 min con
- * "Authorization: Bearer $CRON_SECRET" (no está en vercel.json).
+ * "Authorization: Bearer $CRON_SECRET". No hay Vercel Cron en el proyecto.
  */
 export async function GET(req: Request): Promise<Response> {
   if (!cronAutorizado(req)) return new Response("Unauthorized", { status: 401 });

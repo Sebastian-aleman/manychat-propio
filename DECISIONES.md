@@ -174,3 +174,11 @@ puntos 3, 19, 21, 27 y 58.
     existentes. La columna `token_actualizado_en` se conserva (la escribe el alta).
 62. **`IG_APP_SECRET` = secreto de la app de Meta** (Configuración de la app > Básica). El código de
     la firma no cambia: HMAC-SHA256 del cuerpo crudo contra `X-Hub-Signature-256`.
+63. **Tokens sin caducidad: `cuentas.token_expira = null`.** El cron `refrescar-token` las salta
+    (estado `sin_caducidad`, sin alerta, sin llamar a Meta) y el panel muestra "No caduca" en
+    verde (antes decía "Vencimiento desconocido"). Si una cuenta tiene fecha, sigue la alerta
+    `token_por_vencer` (< 10 días o vencido).
+64. **Se borra `vercel.json`** (lo más simple): su única entrada era el cron diario del token y,
+    con todos los tokens SUAT, no haría nada. La ruta `/api/cron/refrescar-token` se queda por si
+    algún día hay un token con fecha (se puede llamar desde n8n igual que `revisar-pendientes`).
+    El proyecto ya no usa Vercel Cron.

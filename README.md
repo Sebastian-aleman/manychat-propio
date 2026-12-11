@@ -38,7 +38,7 @@ Instagram ── webhook ──▶ POST /api/webhook/instagram
                       → POST /{IG_ID}/messages {recipient:{id}} → mensajes
 
 Crons (protegidos con CRON_SECRET)
-  /api/cron/refrescar-token     Vercel Cron, diario 09:00 UTC  alerta si un token con fecha vence en < 10 días
+  /api/cron/refrescar-token     opcional, sin programar        alerta si un token con fecha vence en < 10 días (salta los SUAT)
   /api/cron/revisar-pendientes  n8n, cada 15 min               reprocesa comentarios atorados sin duplicar envíos
 ```
 
@@ -247,11 +247,12 @@ correo), la app hace `POST` con:
 
 Las dos rutas exigen la cabecera `Authorization: Bearer $CRON_SECRET` (sin ella responden 401).
 
-- `/api/cron/refrescar-token`, **diario desde Vercel Cron** (`vercel.json`; Vercel manda la
-  cabecera solo): con Unified Login no hay renovación; solo alerta si a algún token con fecha de
-  vencimiento le quedan menos de 10 días.
-- `/api/cron/revisar-pendientes`, **cada 15 min desde n8n** (no está en `vercel.json`, así
-  funciona en el plan Hobby): comentarios en `pendiente` por más de 10 min. Si ya hay un envío
+- `/api/cron/refrescar-token`, **opcional, no está programado** (ya no hay `vercel.json`): el
+  token SUAT no caduca (`cuentas.token_expira` = null), así que la ruta salta esas cuentas sin
+  alertar. Solo sirve si algún día registras un token con fecha: alerta si le quedan menos de
+  10 días. Con Unified Login no hay renovación automática.
+- `/api/cron/revisar-pendientes`, **cada 15 min desde n8n** (así funciona en el plan Hobby de
+  Vercel): comentarios en `pendiente` por más de 10 min. Si ya hay un envío
   exitoso no se reenvía; si siguen dentro de los 7 días se reprocesan (máx. 3 intentos); si no,
   quedan en `error`. Si encontró alguno, alerta con el resumen.
 

@@ -31,8 +31,8 @@ Reemplazo propio de ManyChat para Instagram, con la API oficial de Meta:
 
 ```
 app/api/webhook/instagram/route.ts     Webhook (GET verificación, POST comments + messages)
-app/api/cron/refrescar-token/          Revisa vencimientos (no renueva); salta tokens sin caducidad
-app/api/cron/revisar-pendientes/       Cada 15 min (lo llama n8n, no Vercel Cron): reprocesa comentarios atorados
+app/api/cron/refrescar-token/          Opcional, sin programar: alerta tokens con fecha; salta los SUAT (sin caducidad)
+app/api/cron/revisar-pendientes/       Cada 15 min (lo llama n8n; no hay vercel.json): reprocesa comentarios atorados
 app/login, app/auth/                   Magic link (solo ADMIN_EMAIL)
 app/panel/                             Panel: reglas, envíos, conversaciones, cuentas
 proxy.ts                               Refresca la sesión de Supabase en /panel

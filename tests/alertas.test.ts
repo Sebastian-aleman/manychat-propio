@@ -3,7 +3,9 @@ import { crearAlertador } from "@/lib/alertas";
 import { cifrar } from "@/lib/cifrado";
 import { ErrorApiInstagram } from "@/lib/instagram/tipos";
 import { procesarComentarios } from "@/lib/motor/procesar-comentario";
-import { revisarTokens } from "@/lib/tareas/revisar-tokens";
+import { estadoToken, revisarTokens, textoEstadoToken } from "@/lib/tareas/revisar-tokens";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { contextoPrueba } from "./fixtures/contexto";
 import { CLAVE_PRUEBA, cuenta } from "./fixtures/payloads";
 import { extraerComentarios } from "@/lib/instagram/webhook";
@@ -50,6 +52,67 @@ describe("crearAlertador", () => {
   });
 });
 
+describe("tokens sin caducidad (SUAT)", () => {
+  it("token_expira null: el cron lo salta, sin alerta y sin llamar a Meta", async () => {
+    const p = contextoPrueba();
+    p.repo.cuentas[0] = cuenta({ token_cifrado: cifrar("t", CLAVE_PRUEBA), token_expira: null, token_actualizado_en: null });
+    const resultados = await revisarTokens(p.ctx);
+    expect(resultados).toEqual([{ cuenta: "Mi cuenta", estado: "sin_caducidad", expira_en: null, dias_restantes: null }]);
+    expect(p.alertas).toEqual([]);
+    const cli = p.clienteDe(1);
+    for (const fn of Object.values(cli)) expect(fn).not.toHaveBeenCalled();
+  });
+
+  it("con varias cuentas solo alerta la que tiene fecha y vence pronto", async () => {
+    const ahora = new Date("2026-12-11T12:00:00Z");
+    const p = contextoPrueba({
+      ahora,
+      cuentas: [
+        cuenta({ id: 1, nombre: "SUAT", token_cifrado: cifrar("a", CLAVE_PRUEBA), token_expira: null }),
+        cuenta({
+          id: 2,
+          nombre: "Con fecha",
+          ig_user_id: "17841400000000002",
+          token_cifrado: cifrar("b", CLAVE_PRUEBA),
+          token_expira: new Date(ahora.getTime() + 3 * DIA).toISOString(),
+        }),
+      ],
+    });
+    const r = await revisarTokens(p.ctx);
+    expect(r.map((x) => x.estado)).toEqual(["sin_caducidad", "por_vencer"]);
+    expect(p.alertas).toEqual([expect.objectContaining({ tipo: "token_por_vencer", cuenta: "Con fecha" })]);
+  });
+
+  it("estadoToken y el texto del panel: null = No caduca", () => {
+    const ahora = new Date("2026-12-11T12:00:00Z");
+    expect(estadoToken(null, ahora)).toEqual({ estado: "sin_caducidad", dias: null });
+    expect(textoEstadoToken(true, null, ahora)).toEqual({ texto: "No caduca", tono: "verde" });
+    expect(textoEstadoToken(false, null, ahora)).toEqual({ texto: "Sin token", tono: "rojo" });
+    expect(textoEstadoToken(true, new Date(ahora.getTime() + 3 * DIA).toISOString(), ahora)).toEqual({ texto: "Vence en 3 día(s)", tono: "ambar" });
+    expect(textoEstadoToken(true, new Date(ahora.getTime() - DIA).toISOString(), ahora).texto).toBe("Vencido");
+    expect(textoEstadoToken(true, new Date(ahora.getTime() + 40 * DIA).toISOString(), ahora).texto).toBe("Vigente (40 días)");
+  });
+
+  it("la ruta del cron responde 200 y no alerta con tokens sin caducidad", async () => {
+    vi.resetModules();
+    vi.stubEnv("CRON_SECRET", "secreto-cron");
+    const p = contextoPrueba();
+    p.repo.cuentas[0] = cuenta({ token_cifrado: cifrar("t", CLAVE_PRUEBA), token_expira: null });
+    vi.doMock("@/lib/dependencias", () => ({ obtenerContexto: () => p.ctx }));
+    const { GET } = await import("@/app/api/cron/refrescar-token/route");
+    const res = await GET(new Request("https://x.test", { headers: { authorization: "Bearer secreto-cron" } }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, cuentas: [{ estado: "sin_caducidad" }] });
+    expect(p.alertas).toEqual([]);
+    vi.doUnmock("@/lib/dependencias");
+    vi.unstubAllEnvs();
+  });
+
+  it("vercel.json ya no programa el cron del token", () => {
+    expect(existsSync(join(import.meta.dirname, "..", "vercel.json"))).toBe(false);
+  });
+});
+
 describe("alertas del token", () => {
   it("alerta si al token le quedan menos de 10 días", async () => {
     const p = contextoPrueba();
@@ -58,7 +121,7 @@ describe("alertas del token", () => {
       token_expira: new Date(p.ctx.ahora().getTime() + 5 * DIA).toISOString(),
     });
     const [r] = await revisarTokens(p.ctx);
-    expect(r).toMatchObject({ dias_restantes: 5 });
+    expect(r).toMatchObject({ estado: "por_vencer", dias_restantes: 5 });
     expect(p.alertas).toEqual([expect.objectContaining({ tipo: "token_por_vencer", mensaje: expect.stringContaining("5 día") })]);
   });
 
