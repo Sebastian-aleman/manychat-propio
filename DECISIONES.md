@@ -146,3 +146,7 @@ Decisiones tomadas sin poder consultar. Se eligió siempre la opción más simpl
 58. **Suscripción de la cuenta con `POST /me/subscribed_apps?subscribed_fields=comments,messages`**.
     Los ecos llegan en `messages` con `is_echo`; el README avisa que, si la app de Meta muestra un
     campo aparte para ecos, hay que suscribirlo también (no se pudo verificar sin cuenta real).
+59. **`revisar-pendientes` sale de `vercel.json`: lo llama n8n cada 15 min** (pedido explícito;
+    reemplaza el punto 37). Así no hace falta el plan Pro de Vercel. La ruta sigue siendo
+    `GET` con `Authorization: Bearer $CRON_SECRET`. Si n8n deja de llamarla, los comentarios
+    atorados se quedan en `pendiente` hasta que vuelva: conviene que n8n avise si la llamada falla.
