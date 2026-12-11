@@ -32,13 +32,13 @@ Instagram ── webhook ──▶ POST /api/webhook/instagram
                       → busca regla → POST /{IG_ID}/messages {recipient:{comment_id}}
                       → POST /{comment_id}/replies (opcional) → envios_dm
 
-  campo "messages"  → eco de tu cuenta: si no lo mandó la app = respondiste a mano → pausa el bot
+  campo "messages"  → eco de tu cuenta (is_echo, dentro de messages): si no lo mandó la app = respondiste a mano → pausa el bot
                       → mensaje de alguien: guarda (mid único) → bot activo y no pausado?
                       → POST a n8n (timeout 25 s) → ≤ 24 h desde su último mensaje?
                       → POST /{IG_ID}/messages {recipient:{id}} → mensajes
 
 Crons (protegidos con CRON_SECRET)
-  /api/cron/refrescar-token     Vercel Cron, diario 09:00 UTC  renueva tokens, alerta si fallan o vencen en < 10 días
+  /api/cron/refrescar-token     opcional, sin programar        alerta si un token con fecha vence en < 10 días (salta los SUAT)
   /api/cron/revisar-pendientes  n8n, cada 15 min               reprocesa comentarios atorados sin duplicar envíos
 ```
 
@@ -75,8 +75,8 @@ Todas están en [`.env.example`](./.env.example) con su explicación. En Vercel 
 | Variable | Para qué |
 | --- | --- |
 | `IG_API_VERSION` | Versión de la Graph API. **Sin valor por defecto** (ver abajo). |
-| `IG_API_BASE_URL` | `https://graph.instagram.com` |
-| `IG_APP_SECRET` | Valida la firma de los webhooks |
+| `IG_API_BASE_URL` | `https://graph.facebook.com` |
+| `IG_APP_SECRET` | Secreto de la app de Meta: valida la firma de los webhooks |
 | `IG_VERIFY_TOKEN` | Verificación del webhook (lo inventas tú) |
 | `ENCRYPTION_KEY` | Cifra los tokens (`openssl rand -base64 32`) |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ANON_KEY` | Base de datos y login |
@@ -84,7 +84,7 @@ Todas están en [`.env.example`](./.env.example) con su explicación. En Vercel 
 | `PAUSA_BOT_HORAS` | Pausa tras respuesta manual (default 12) |
 | `ALERTA_WEBHOOK_URL` | Alertas (opcional) |
 | `CRON_SECRET` | Protege `/api/cron/*` |
-| `IG_ACCESS_TOKEN` | Solo para `npm run cuenta:alta` |
+| `IG_ACCESS_TOKEN` | Token SUAT, solo para `npm run cuenta:alta` |
 
 ## 1. Configurar Supabase
 
@@ -105,66 +105,121 @@ Todas están en [`.env.example`](./.env.example) con su explicación. En Vercel 
      *Allow new users to sign up*. Aunque alguien se registre, el panel solo deja pasar a
      `ADMIN_EMAIL` y las tablas no son legibles con la clave anon.
 
-## 2. Configurar Meta (Instagram API with Instagram Login)
+## 2. Configurar Meta (Instagram API with Unified Login)
+
+Las apps nuevas de Meta solo ofrecen **Instagram API with Unified Login** (la variante
+"Instagram Login" con `graph.instagram.com` ya no está disponible). La app usa:
+
+- Host `https://graph.facebook.com` (`IG_API_BASE_URL`).
+- Un **token de usuario del sistema (SUAT)** que no caduca: no hay renovación.
+- Permisos `instagram_basic`, `instagram_manage_messages` e `instagram_manage_comments`.
+- Webhook del objeto `instagram` con los campos `comments` y `messages`.
+
+En este proyecto el bot vive en **`sebas.pregunta`** (`ig_user_id` `17841442791281353`). La otra
+cuenta con rol de evaluador solo se usa para comentar y escribir en las pruebas.
 
 > **Versión de la API:** este proyecto no fija una versión. Al configurarlo, revisa la versión
 > vigente en el [changelog de la Graph API](https://developers.facebook.com/docs/graph-api/changelog)
 > y ponla en `IG_API_VERSION` (formato `vXX.0`). Meta retira versiones viejas cada cierto tiempo:
 > revísala de nuevo si empiezan a fallar las llamadas.
 
-1. **Cuenta de Instagram profesional** (Business o Creator). En la app de Instagram:
-   Configuración → Privacidad → Mensajes → Herramientas conectadas → activa
-   **"Permitir acceso a los mensajes"**.
-2. En [developers.facebook.com/apps](https://developers.facebook.com/apps) crea una app tipo
-   **Business** y agrega el producto **Instagram → "API setup with Instagram login"**.
-3. **Permisos** que debe pedir la app:
-   - `instagram_business_basic` (perfil y `GET /me/media` para la lista de reels del panel)
-   - `instagram_business_manage_comments` (leer comentarios y responder en público)
-   - `instagram_business_manage_messages` (private replies y chatbot por DM)
-4. En *Generate access tokens* agrega tu cuenta de Instagram y genera el token. Es
-   **long-lived (60 días)**; la app lo renueva sola. Lo usarás en el paso 3 (alta de la cuenta).
-5. Copia el **Instagram app secret** (*Business login settings*) a `IG_APP_SECRET` e inventa
-   un `IG_VERIFY_TOKEN`.
-6. Despliega en Vercel con todas las variables (este repo no hace deploy por ti).
-7. **Webhooks** (dentro del producto Instagram):
-   - Callback URL: `https://TU-DOMINIO/api/webhook/instagram`
-   - Verify token: el mismo `IG_VERIFY_TOKEN`
-   - Suscríbete a los campos **`comments`** y **`messages`**. Los ecos (mensajes que salen de tu
-     cuenta, incluidas tus respuestas a mano) llegan dentro de `messages` con `is_echo: true`; si
-     tu app muestra un campo aparte para ecos (`message_echoes`), suscríbelo también: sin ecos la
-     app no puede detectar que contestaste a mano.
-8. **Activa la suscripción de tu cuenta** a la app (con el token de la cuenta):
+> Los nombres de menús de Meta cambian seguido: si alguno no coincide, busca el equivalente.
 
-```bash
-curl -X POST "https://graph.instagram.com/$IG_API_VERSION/me/subscribed_apps?subscribed_fields=comments,messages" -H "Authorization: Bearer $IG_ACCESS_TOKEN"
-```
+### 2.1 Cuenta de Instagram
 
-9. **Modo desarrollo vs. producción:** en modo desarrollo solo llegan webhooks de cuentas con
-   rol en la app (agrega tu cuenta como *Instagram Tester*). Para que funcione con cualquier
-   persona que comente o escriba necesitas **Advanced Access** a los tres permisos (App Review)
-   y la verificación del negocio.
+La cuenta del bot debe ser **profesional** (Business o Creator). En la app de Instagram:
+Configuración → Privacidad → Mensajes → Herramientas conectadas → activa
+**"Permitir acceso a los mensajes"** (sin esto no llegan los DMs).
+
+### 2.2 Caso de uso de Instagram
+
+1. En [developers.facebook.com/apps](https://developers.facebook.com/apps), abre tu app.
+2. Agrega el **caso de uso de Instagram** (el que corresponde a *Instagram API with Unified Login*).
+3. En la personalización del caso de uso, agrega los permisos **`instagram_basic`**,
+   **`instagram_manage_messages`** e **`instagram_manage_comments`**.
+4. En **Configuración de la app → Básica** copia la **clave secreta de la app** a
+   `IG_APP_SECRET`. Es el secreto de la app de Meta (no uno de Instagram): con él se valida la
+   firma `X-Hub-Signature-256` de cada webhook.
+
+### 2.3 Rol de evaluador de Instagram
+
+Mientras la app esté en modo desarrollo, Meta solo manda webhooks de cuentas con rol en la app.
+
+1. En **Roles de la app**, agrega las dos cuentas (`sebas.pregunta` y la de pruebas) como
+   **evaluador de Instagram**.
+2. Cada cuenta acepta la invitación desde Instagram (configuración de la cuenta, sección de
+   apps y sitios web / invitaciones de evaluador).
+
+### 2.4 Agregar la cuenta y generar el token (SUAT)
+
+1. En la configuración del caso de uso de Instagram, **agrega la cuenta `sebas.pregunta`**.
+2. Genera el **token del usuario del sistema** (en el portfolio comercial: Configuración del
+   negocio → Usuarios del sistema):
+   - asígnale como activos la app y la cuenta de Instagram;
+   - genera el token para tu app con los tres permisos de arriba y **sin caducidad**.
+3. Guarda el token en un lugar seguro: lo usarás una sola vez en el paso 3 (`npm run cuenta:alta`),
+   que lo valida contra Meta y lo guarda cifrado. **No lo pongas en Vercel ni en el repo.**
+
+### 2.5 Webhook
+
+1. Despliega en Vercel con todas las variables (este repo no hace deploy por ti). Inventa un
+   `IG_VERIFY_TOKEN` (cualquier cadena larga) antes de desplegar.
+2. En la configuración de webhooks del caso de uso de Instagram (objeto **`instagram`**):
+   - **URL de devolución de llamada:** `https://TU-DOMINIO/api/webhook/instagram`
+   - **Token de verificación:** el mismo `IG_VERIFY_TOKEN`
+   - Verifica y guarda. Meta hace un `GET` con `hub.challenge`; la app lo devuelve si el token
+     coincide (si no, responde 403).
+3. Suscribe los campos **`comments`** y **`messages`**. No hay campo `message_echoes` para
+   suscribirse: los mensajes que mandas a mano desde Instagram llegan dentro de `messages` con
+   `is_echo: true`, y así la app detecta que contestaste tú y pausa el bot (ver
+   [DECISIONES 69](./DECISIONES.md); hay que confirmarlo en la primera prueba real).
+
+### 2.6 Interruptor de suscripción por cuenta
+
+En la lista de cuentas agregadas al caso de uso, **activa la suscripción a webhooks de
+`sebas.pregunta`**. Sin ese interruptor encendido la app no recibe nada de esa cuenta aunque el
+webhook esté verificado. Cada cuenta nueva (por ejemplo, de un cliente) necesita su propio
+interruptor y su propio `npm run cuenta:alta`.
+
+### 2.7 Primera prueba real
+
+1. Paso 3 (alta de la cuenta) y una regla en el panel con una palabra clave.
+2. Desde la cuenta de pruebas, **comenta la palabra clave** en un reel de `sebas.pregunta`: debe
+   llegarle el DM (y la respuesta pública, si la regla la tiene). Revisa *Envíos* en el panel.
+3. Desde la cuenta de pruebas, **escribe un DM** a `sebas.pregunta`: debe contestar el bot (n8n).
+4. **Contesta a mano** desde la app de Instagram de `sebas.pregunta`: en *Conversaciones* el
+   mensaje debe salir como manual y el bot pausado.
+5. Si algo no llega, revisa el log de Vercel: `[ruteo] cuenta desconocida <id>` significa que el
+   `entry.id` no coincide con el `ig_user_id` registrado.
+
+Para que funcione con cualquier persona (no solo evaluadores), la app debe pasar a modo activo
+con acceso avanzado a los tres permisos (revisión de la app de Meta).
 
 ## 3. Dar de alta tu cuenta
 
 Con `.env.local` completo (`SUPABASE_*`, `ENCRYPTION_KEY`, `IG_API_VERSION`) y el token del
-paso 2.4:
+usuario del sistema (paso 2.4):
 
 ```bash
-IG_ACCESS_TOKEN='EL_TOKEN' npm run cuenta:alta -- --n8n-url "https://TU-N8N/webhook/instagram-chat"
+IG_ACCESS_TOKEN='EL_TOKEN' npm run cuenta:alta -- --ig-user-id 17841442791281353 --n8n-url "https://TU-N8N/webhook/instagram-chat"
 ```
+
+(`17841442791281353` es el `ig_user_id` de `sebas.pregunta`, la cuenta del bot.)
 
 El script:
 
-- obtiene tu `ig_user_id` y username con `GET /me?fields=user_id,username` (o usa
-  `--ig-user-id` y `--nombre` si los pasas);
+- **valida el token** con `GET /{ig_user_id}?fields=id,username` y muestra el username. Si Meta
+  responde con error (token inválido, ID sin acceso, permisos que faltan), explica qué revisar y
+  **no guarda nada**;
 - **cifra el token** con `ENCRYPTION_KEY` (AES-256-GCM) y lo guarda en `cuentas` con
-  vencimiento estimado a 60 días;
+  `token_expira = null` (el token del usuario del sistema no caduca);
+- usa el username como nombre si no pasas `--nombre`;
 - si ya existía la cuenta, la actualiza (sirve para cambiar el token o la URL de n8n);
 - si la migración creó la cuenta temporal `MIGRAR` (había token en `config_token` o datos sin
   cuenta), la reclama: le pone tu ID real, cifra el token movido y la activa.
 
-Opciones: `--nombre "Mi cuenta"`, `--ig-user-id 1784...`, `--n8n-url https://...`, `--inactiva`.
-Para una cuenta de cliente, repite el comando con su token.
+Opciones: `--ig-user-id 1784...` (obligatorio), `--nombre "Mi cuenta"`, `--n8n-url https://...`,
+`--inactiva`. Para una cuenta de cliente, repite el comando con su ID y su token.
 
 Luego crea tus reglas desde el panel (`/panel/reglas`).
 
@@ -239,7 +294,7 @@ correo), la app hace `POST` con:
 { "tipo": "envio_fallido", "cuenta": "Mi cuenta", "mensaje": "No se pudo mandar el DM…", "fecha": "2026-12-11T18:20:31.123Z" }
 ```
 
-`tipo` es uno de: `token_renovacion_fallida`, `token_por_vencer` (< 10 días),
+`tipo` es uno de: `token_por_vencer` (< 10 días; nunca para tokens sin caducidad),
 `comentarios_pendientes`, `envio_fallido`, `n8n_fallo`. `cuenta` es el nombre de la cuenta o
 `null`. Sin la variable, las alertas solo quedan en el log de Vercel.
 
@@ -247,11 +302,12 @@ correo), la app hace `POST` con:
 
 Las dos rutas exigen la cabecera `Authorization: Bearer $CRON_SECRET` (sin ella responden 401).
 
-- `/api/cron/refrescar-token`, **diario desde Vercel Cron** (`vercel.json`; Vercel manda la
-  cabecera solo): renueva con `GET /refresh_access_token` los tokens con 7 días o más y alerta si
-  falla o si a alguno le quedan menos de 10 días.
-- `/api/cron/revisar-pendientes`, **cada 15 min desde n8n** (no está en `vercel.json`, así
-  funciona en el plan Hobby): comentarios en `pendiente` por más de 10 min. Si ya hay un envío
+- `/api/cron/refrescar-token`, **opcional, no está programado** (ya no hay `vercel.json`): el
+  token SUAT no caduca (`cuentas.token_expira` = null), así que la ruta salta esas cuentas sin
+  alertar. Solo sirve si algún día registras un token con fecha: alerta si le quedan menos de
+  10 días. Con Unified Login no hay renovación automática.
+- `/api/cron/revisar-pendientes`, **cada 15 min desde n8n** (así funciona en el plan Hobby de
+  Vercel): comentarios en `pendiente` por más de 10 min. Si ya hay un envío
   exitoso no se reenvía; si siguen dentro de los 7 días se reprocesan (máx. 3 intentos); si no,
   quedan en `error`. Si encontró alguno, alerta con el resumen.
 
@@ -281,7 +337,7 @@ curl -H "Authorization: Bearer $CRON_SECRET" https://TU-DOMINIO/api/cron/revisar
 ábrelo en el mismo navegador).
 
 - **Reglas:** crear, editar, activar y apagar. El reel se elige de la lista de tus
-  publicaciones (`GET /me/media`, con miniatura y caption) o la regla queda global.
+  publicaciones (`GET /{ig_user_id}/media`, con miniatura y caption) o la regla queda global.
 - **Envíos:** log de DMs por comentario, filtrable por reel y estado.
 - **Conversaciones:** último mensaje, estado del bot, botón para pausar/reactivar e historial.
 - **Cuentas:** estado del token, vencimiento y URL de n8n (solo lectura; se cambian con
@@ -296,7 +352,7 @@ Si tienes varias cuentas, arriba aparece un selector.
 - Private reply solo hasta 7 días después del comentario.
 - Mensajes del chatbot solo dentro de las 24 h desde el último mensaje de la persona, y solo
   como respuesta a lo que ella escribió.
-- Token long-lived de 60 días renovado con `refresh_access_token`.
+- Token de usuario del sistema (SUAT) sin caducidad, guardado cifrado.
 
 ## Probar el webhook a mano
 
@@ -316,6 +372,8 @@ Para un comentario, cambia `"messaging":[...]` por
 ## Lo que falta
 
 - Probar todo contra la API real de Meta y un n8n real (hoy todo está probado solo con mocks).
+  Puntos a confirmar con Unified Login: ecos de las respuestas a mano dentro de `messages`
+  (DECISIONES 69), forma exacta del payload (68) y envío con `POST /{ig_user_id}/messages` (60).
 - Cola por conversación: si alguien manda 3 mensajes seguidos, salen 3 llamadas a n8n.
 - Responder fotos/audios (hoy solo mensajes de texto van a n8n).
 - Obtener el username de quien escribe por DM (API de perfil).

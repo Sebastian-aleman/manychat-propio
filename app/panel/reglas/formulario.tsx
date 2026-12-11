@@ -1,4 +1,5 @@
 import type { Regla } from "@/lib/db/tipos";
+import { tipoMedia } from "@/lib/instagram/client";
 import type { Media } from "@/lib/instagram/tipos";
 import { recortar } from "@/lib/panel";
 import { guardarRegla } from "./acciones";
@@ -53,7 +54,7 @@ export function FormularioRegla({ regla, media, errorMedia }: { regla?: Regla; m
               ) : (
                 <div className="flex aspect-[9/16] w-full items-center justify-center rounded-md bg-slate-100 text-xs text-slate-500">Sin miniatura</div>
               )}
-              <span className="text-xs text-slate-500">{m.media_product_type === "REELS" ? "Reel" : m.media_type === "VIDEO" ? "Video" : "Publicación"}</span>
+              <span className="text-xs text-slate-500">{tipoMedia(m.media_type)}</span>
               <span className="text-xs leading-snug">{recortar(m.caption, 60) || "Sin caption"}</span>
             </label>
           ))}

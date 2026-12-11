@@ -150,3 +150,81 @@ Decisiones tomadas sin poder consultar. Se eligió siempre la opción más simpl
     reemplaza el punto 37). Así no hace falta el plan Pro de Vercel. La ruta sigue siendo
     `GET` con `Authorization: Bearer $CRON_SECRET`. Si n8n deja de llamarla, los comentarios
     atorados se quedan en `pendiente` hasta que vuelva: conviene que n8n avise si la llamada falla.
+
+## Fase 3: Instagram API with Unified Login
+
+La app de Meta es nueva y Meta ya no ofrece "Instagram API with Instagram Login". Datos
+confirmados por el dueño: host `graph.facebook.com`, token de usuario del sistema (SUAT) que no
+caduca, `IG_APP_SECRET` = secreto de la app de Meta, permisos `instagram_basic`,
+`instagram_manage_messages` e `instagram_manage_comments`, webhook del objeto `instagram` con los
+campos `comments` y `messages` (`message_echoes` no existe para suscribirse). Reemplaza los
+puntos 3, 19, 21, 27 y 58.
+
+60. **Host por defecto `https://graph.facebook.com`** (sigue configurable con `IG_API_BASE_URL`).
+    Las rutas no cambian: `POST /{ig_user_id}/messages` (private reply y chatbot) y
+    `POST /{comment_id}/replies`. **Suposición a confirmar en la prueba real:** que el envío de
+    mensajes acepte el `ig_user_id` en la ruta con el token SUAT. Si Meta lo rechaza, es un cambio
+    de una línea en `lib/instagram/client.ts`.
+61. **Se quita la renovación de tokens.** `refresh_access_token` / `ig_refresh_token` era de
+    Instagram Login y el SUAT no caduca. Se eliminaron `refrescarToken` del cliente,
+    `renovarTokenCuenta`, `guardarTokenCuenta` del repositorio y la alerta
+    `token_renovacion_fallida`. La tarea del cron (`lib/tareas/revisar-tokens.ts`) solo revisa
+    `token_expira` y alerta `token_por_vencer` si a un token con fecha le quedan menos de 10 días.
+    Se mantiene la ruta `/api/cron/refrescar-token` con ese nombre para no romper llamadas
+    existentes. La columna `token_actualizado_en` se conserva (la escribe el alta).
+62. **`IG_APP_SECRET` = secreto de la app de Meta** (Configuración de la app > Básica). El código de
+    la firma no cambia: HMAC-SHA256 del cuerpo crudo contra `X-Hub-Signature-256`.
+63. **Tokens sin caducidad: `cuentas.token_expira = null`.** El cron `refrescar-token` las salta
+    (estado `sin_caducidad`, sin alerta, sin llamar a Meta) y el panel muestra "No caduca" en
+    verde (antes decía "Vencimiento desconocido"). Si una cuenta tiene fecha, sigue la alerta
+    `token_por_vencer` (< 10 días o vencido).
+64. **Se borra `vercel.json`** (lo más simple): su única entrada era el cron diario del token y,
+    con todos los tokens SUAT, no haría nada. La ruta `/api/cron/refrescar-token` se queda por si
+    algún día hay un token con fecha (se puede llamar desde n8n igual que `revisar-pendientes`).
+    El proyecto ya no usa Vercel Cron.
+65. **Lista de reels: `GET /{ig_user_id}/media`** con
+    `fields=id,caption,media_type,media_url,thumbnail_url,permalink,timestamp` y `limit=50`
+    (reemplaza `/me/media` del punto 55). El `ig_user_id` sale de la cuenta del panel. Como ya no
+    se pide `media_product_type`, el panel no distingue un reel de un video: ambos dicen
+    "Reel / video". La miniatura es `thumbnail_url` y, en imágenes y carruseles, `media_url`.
+66. **`cuenta:alta` exige `--ig-user-id`** (antes se sacaba de `GET /me`, que es de Instagram
+    Login y con un SUAT devolvería el usuario del sistema, no la cuenta de Instagram). Valida el
+    token con `GET /{ig_user_id}?fields=id,username` (token en `Authorization: Bearer`), exige que
+    el `id` devuelto sea el mismo, muestra el username y guarda `token_expira = null`. Si la
+    validación falla no escribe nada (solo lee la cuenta `MIGRAR`). La lógica está en
+    `lib/alta-cuenta.ts` (testeable); el script solo conecta Supabase y la consola.
+67. **Pistas de error en el alta** según el código de la Graph API: 190 (token inválido), 100 (ID
+    inexistente o sin acceso), 10/200 (permisos). Son códigos genéricos de la Graph API; la
+    explicación siempre incluye además el mensaje literal de Meta, por si la pista no aplica.
+68. **Forma del payload del webhook (Unified Login).** El parser no cambió: exige
+    `object = "instagram"`, rutea por `entry[].id` (= `ig_user_id` de la cuenta, confirmado por el
+    dueño), lee `comments` de `entry[].changes[]` y `messages` de `entry[].messaging[]`.
+    Suposiciones a confirmar en la prueba real:
+    - El `value` de `comments` trae `id`, `text`, `from.id`, `from.username`, `media.id` y, en
+      respuestas, `parent_id` (igual que antes). Si falta `media.id`, la regla solo aplica si es
+      global.
+    - Cada item de `messaging[]` trae `sender.id`, `recipient.id`, `timestamp` (ms) y `message`
+      con `mid`, `text`, `is_echo`, `attachments`.
+    - `entry[].time` puede venir en segundos o en milisegundos (se aceptan ambos).
+    - Por si Meta manda `messages` con la forma de `changes[]` (`field: "messages"`, `value` = un
+      item de messaging), como hace el botón de prueba del panel de webhooks, también se acepta.
+      Si llega por las dos vías, el `mid` único evita procesarlo dos veces.
+    - Un `entry.id` que no está en `cuentas` deja en el log de Vercel
+      `[ruteo] cuenta desconocida <id>`: si en la prueba real aparece ese aviso con un ID
+      distinto del `ig_user_id`, ahí está el ID que hay que registrar.
+69. **Ecos sin `message_echoes`.** No se puede suscribir ese campo, así que el código cuenta con que
+    los mensajes que salen de la cuenta llegan dentro de `messages` con `message.is_echo = true`
+    (y `sender.id` = la cuenta). Se trata como eco si `is_echo` es `true` **o** si `sender.id` es el
+    `ig_user_id` de la cuenta. Si el `mid` (o el mismo texto en los últimos 10 min) es de un envío de
+    la app —respuesta del bot o private reply— se ignora; si no, es una respuesta a mano: se guarda
+    con `origen = 'manual'` y se pausa el bot `PAUSA_BOT_HORAS`. Ya estaba así; se agregaron tests
+    de punta a punta por el webhook.
+    **Hay que confirmarlo en la prueba real:** contestar a mano desde la app de Instagram de
+    `sebas.pregunta` y revisar en el panel (Conversaciones) que el mensaje aparece como "manual" y
+    el bot queda pausado. Si Meta no manda esos ecos por `messages`, la app no puede detectar la
+    respuesta manual: el bot seguiría contestando y habría que pausarlo desde el panel.
+70. **README de Meta reescrito para Unified Login** (sección 2: caso de uso, rol de evaluador,
+    cuenta y token SUAT, webhook, interruptor por cuenta y primera prueba). Se quitó el
+    `curl .../me/subscribed_apps` (punto 58): la suscripción de cada cuenta se activa con el
+    interruptor del panel de Meta, como indicó el dueño. Los nombres de menús de Meta se escriben
+    de forma genérica porque no se pudieron verificar desde aquí.

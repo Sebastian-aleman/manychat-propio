@@ -1,11 +1,11 @@
 import { ErrorApiInstagram, type ClienteInstagram, type Media } from "./tipos";
 
 export interface OpcionesCliente {
-  /** p. ej. "https://graph.instagram.com" */
+  /** p. ej. "https://graph.facebook.com" (variable IG_API_BASE_URL) */
   apiBaseUrl: string;
   /** p. ej. "v24.0" (variable IG_API_VERSION) */
   apiVersion: string;
-  /** Devuelve el access token vigente (de config_token o del entorno). */
+  /** Devuelve el access token de la cuenta (descifrado de cuentas.token_cifrado). */
   obtenerToken: () => Promise<string>;
   /** Inyectable para tests. Por defecto, fetch global. */
   fetch?: typeof fetch;
@@ -13,12 +13,15 @@ export interface OpcionesCliente {
   timeoutMs?: number;
 }
 
+/** Campos que pide la lista de reels del panel. */
+export const CAMPOS_MEDIA = "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp";
+
 interface ErrorGraph {
   error?: { message?: string; code?: number; error_subcode?: number; fbtrace_id?: string };
 }
 
 /**
- * Único módulo que habla con la API de Instagram (Graph API, Instagram Login).
+ * Único módulo que habla con la API de Instagram (Graph API, Instagram API with Unified Login).
  * Todo lo demás depende de la interfaz ClienteInstagram, así que se mockea fácil.
  */
 export function crearClienteInstagram(opciones: OpcionesCliente): ClienteInstagram {
@@ -88,12 +91,9 @@ export function crearClienteInstagram(opciones: OpcionesCliente): ClienteInstagr
       return { id: r?.id ?? null };
     },
 
-    async listarMedia(limite = 50) {
-      const url = new URL(urlVersionada("me/media"));
-      url.searchParams.set(
-        "fields",
-        "id,caption,media_type,media_product_type,thumbnail_url,media_url,permalink,timestamp",
-      );
+    async listarMedia({ igUserId, limite = 50 }) {
+      const url = new URL(urlVersionada(`${encodeURIComponent(igUserId)}/media`));
+      url.searchParams.set("fields", CAMPOS_MEDIA);
       url.searchParams.set("limit", String(limite));
       const token = await opciones.obtenerToken();
       const r = await pedir<{ data?: Array<Record<string, string | undefined>> }>(url.toString(), {
@@ -105,22 +105,21 @@ export function crearClienteInstagram(opciones: OpcionesCliente): ClienteInstagr
           id: String(m.id),
           caption: m.caption ?? null,
           media_type: m.media_type ?? null,
-          media_product_type: m.media_product_type ?? null,
+          media_url: m.media_url ?? null,
+          thumbnail_url: m.thumbnail_url ?? null,
           miniatura: m.thumbnail_url ?? (m.media_type === "IMAGE" || m.media_type === "CAROUSEL_ALBUM" ? m.media_url ?? null : null),
           permalink: m.permalink ?? null,
           timestamp: m.timestamp ?? null,
         }),
       );
     },
-
-    async refrescarToken(tokenActual: string) {
-      // Endpoint sin versión: GET https://graph.instagram.com/refresh_access_token
-      const url = new URL(`${base}/refresh_access_token`);
-      url.searchParams.set("grant_type", "ig_refresh_token");
-      url.searchParams.set("access_token", tokenActual);
-      const r = await pedir<{ access_token?: string; expires_in?: number }>(url.toString(), { method: "GET" });
-      if (!r?.access_token) throw new ErrorApiInstagram("refresh_access_token no devolvió access_token", 200);
-      return { accessToken: r.access_token, expiraEnSegundos: r.expires_in ?? null };
-    },
   };
+}
+
+/** Etiqueta para el panel. Sin media_product_type no se distingue un reel de un video: ambos son VIDEO. */
+export function tipoMedia(mediaType: string | null): string {
+  if (mediaType === "VIDEO") return "Reel / video";
+  if (mediaType === "CAROUSEL_ALBUM") return "Carrusel";
+  if (mediaType === "IMAGE") return "Imagen";
+  return "Publicación";
 }

@@ -5,7 +5,6 @@
  */
 
 export type TipoAlerta =
-  | "token_renovacion_fallida"
   | "token_por_vencer"
   | "comentarios_pendientes"
   | "envio_fallido"

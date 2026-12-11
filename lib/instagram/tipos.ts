@@ -1,8 +1,10 @@
 export interface Media {
   id: string;
   caption: string | null;
+  /** IMAGE, VIDEO (incluye reels) o CAROUSEL_ALBUM. */
   media_type: string | null;
-  media_product_type: string | null;
+  media_url: string | null;
+  thumbnail_url: string | null;
   /** Miniatura: thumbnail_url en videos/reels, media_url en imágenes. */
   miniatura: string | null;
   permalink: string | null;
@@ -28,11 +30,11 @@ export interface ClienteInstagram {
   /** Respuesta pública: POST /{commentId}/replies. */
   responderComentario(params: { commentId: string; texto: string }): Promise<{ id: string | null }>;
 
-  /** GET /me/media: publicaciones y reels de la cuenta (más recientes primero). */
-  listarMedia(limite?: number): Promise<Media[]>;
-
-  /** GET /refresh_access_token?grant_type=ig_refresh_token. */
-  refrescarToken(tokenActual: string): Promise<{ accessToken: string; expiraEnSegundos: number | null }>;
+  /**
+   * GET /{igUserId}/media?fields=id,caption,media_type,media_url,thumbnail_url,permalink,timestamp:
+   * publicaciones y reels de la cuenta (más recientes primero).
+   */
+  listarMedia(params: { igUserId: string; limite?: number }): Promise<Media[]>;
 }
 
 /** Error de la Graph API con los datos que Meta devuelve en `error`. */

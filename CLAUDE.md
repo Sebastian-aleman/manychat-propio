@@ -17,16 +17,22 @@ Reemplazo propio de ManyChat para Instagram, con la API oficial de Meta:
 - **Next.js 16** (App Router, TypeScript) desplegado en **Vercel**. `proxy.ts` (antes "middleware").
 - **Supabase** (Postgres + Auth). Migraciones en `supabase/migrations/` (aplicar en orden).
 - **Tailwind CSS 4** para el panel. **Vitest** para tests (`npm test`).
-- API: **Instagram API with Instagram Login** (`https://graph.instagram.com/{IG_API_VERSION}`).
+- API: **Instagram API with Unified Login** (`https://graph.facebook.com/{IG_API_VERSION}`, host
+  configurable con `IG_API_BASE_URL`). La app de Meta es nueva: Meta ya no ofrece "Instagram API
+  with Instagram Login" (`graph.instagram.com`), así que no usar nada de esa variante
+  (`refresh_access_token`, scopes `instagram_business_*`, `/me`).
   No fijar una versión en el código ni en la documentación: se configura con `IG_API_VERSION`.
+- Permisos: `instagram_basic`, `instagram_manage_messages`, `instagram_manage_comments`.
+- `IG_APP_SECRET` = secreto de la **app de Meta** (Configuración de la app > Básica); valida
+  `X-Hub-Signature-256`.
 - Todo se prueba con mocks: no hay tokens reales.
 
 ## Estructura
 
 ```
 app/api/webhook/instagram/route.ts     Webhook (GET verificación, POST comments + messages)
-app/api/cron/refrescar-token/          Cron diario: renueva tokens, alerta < 10 días
-app/api/cron/revisar-pendientes/       Cada 15 min (lo llama n8n, no Vercel Cron): reprocesa comentarios atorados
+app/api/cron/refrescar-token/          Opcional, sin programar: alerta tokens con fecha; salta los SUAT (sin caducidad)
+app/api/cron/revisar-pendientes/       Cada 15 min (lo llama n8n; no hay vercel.json): reprocesa comentarios atorados
 app/login, app/auth/                   Magic link (solo ADMIN_EMAIL)
 app/panel/                             Panel: reglas, envíos, conversaciones, cuentas
 proxy.ts                               Refresca la sesión de Supabase en /panel
@@ -41,7 +47,8 @@ lib/cifrado.ts                         AES-256-GCM para tokens (ENCRYPTION_KEY)
 lib/db/                                Repositorio (interfaz, Supabase, memoria) + consultas del panel
 lib/dependencias.ts                    Contexto real (repo, clientes, alertas, n8n, reloj)
 lib/auth.ts                            requerirAdmin() / esAdmin()
-scripts/alta-cuenta.mts                npm run cuenta:alta (registra cuenta y token cifrado)
+lib/alta-cuenta.ts                     Lógica del alta: valida el token con GET /{IG_ID}?fields=id,username
+scripts/alta-cuenta.mts                npm run cuenta:alta (registra cuenta y token cifrado, sin caducidad)
 tests/                                 Tests con payloads de ejemplo y fixtures
 ```
 
@@ -54,17 +61,18 @@ tests/                                 Tests con payloads de ejemplo y fixtures
 3. **Mensajes por DM solo como respuesta a la persona y dentro de 24 h** desde su último mensaje
    (`conversaciones.ultimo_mensaje_usuario`, se re-chequea justo antes de enviar). Nunca mandar
    mensajes por iniciativa propia.
-4. **Token long-lived dura 60 días.** Se renueva con
-   `GET https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=...`
-   (≥ 24 h de antigüedad y no vencido). Se guarda cifrado en `cuentas.token_cifrado`.
+4. **Token = token de usuario del sistema (SUAT), no caduca.** No hay renovación.
+   `cuentas.token_expira` null = sin caducidad. Se guarda cifrado en `cuentas.token_cifrado`.
 
 ## Endpoints de Meta que usamos
 
 - Private reply: `POST /{IG_ID}/messages` con `{"recipient":{"comment_id":"..."},"message":{"text":"..."}}`
 - Mensaje del chatbot: `POST /{IG_ID}/messages` con `{"recipient":{"id":"<IGSID>"},"message":{"text":"..."}}`
 - Respuesta pública: `POST /{comment_id}/replies` con `message`
-- Reels del panel: `GET /me/media`
-- Renovar token: `GET /refresh_access_token?grant_type=ig_refresh_token` (sin versión)
+- Reels del panel: `GET /{IG_ID}/media?fields=id,caption,media_type,media_url,thumbnail_url,permalink,timestamp`
+- Validar token (alta de cuenta): `GET /{IG_ID}?fields=id,username`
+- Webhook: objeto `instagram`, campos `comments` (`entry[].changes[]`) y `messages`
+  (`entry[].messaging[]`, los ecos con `message.is_echo = true`). `entry[].id` = `ig_user_id`.
 
 ## Convenciones
 

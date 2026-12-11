@@ -98,7 +98,6 @@ export interface Repositorio {
   obtenerCuentaPorIgId(igUserId: string): Promise<Cuenta | null>;
   obtenerCuentaPorId(id: number): Promise<Cuenta | null>;
   listarCuentasActivas(): Promise<Cuenta[]>;
-  guardarTokenCuenta(cuentaId: number, tokenCifrado: string, expiraEn: Date | null): Promise<void>;
 
   // --- comment to DM ---
   reglasActivas(cuentaId: number): Promise<Regla[]>;

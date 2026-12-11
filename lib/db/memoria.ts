@@ -37,14 +37,6 @@ export class RepositorioMemoria implements Repositorio {
     return this.cuentas.filter((c) => c.activa);
   }
 
-  async guardarTokenCuenta(cuentaId: number, tokenCifrado: string, expiraEn: Date | null) {
-    const c = this.cuentas.find((x) => x.id === cuentaId);
-    if (!c) return;
-    c.token_cifrado = tokenCifrado;
-    c.token_expira = expiraEn ? expiraEn.toISOString() : null;
-    c.token_actualizado_en = this.reloj().toISOString();
-  }
-
   // --- comment to DM ---
   async reglasActivas(cuentaId: number) {
     return this.reglas.filter((r) => r.activa && r.cuenta_id === cuentaId).sort((a, b) => a.id - b.id);
