@@ -1,5 +1,6 @@
 /**
- * Tipos y parseo del payload de webhooks de Instagram (campo "comments").
+ * Tipos y parseo del payload de webhooks de Instagram: campo "comments" (entry.changes)
+ * y campo "messages" (entry.messaging). Ejemplo de "comments":
  *
  * Ejemplo:
  * {
@@ -28,12 +29,35 @@ export interface ValorComentario {
   media?: { id?: string; media_product_type?: string };
 }
 
+/**
+ * Ejemplo de "messages":
+ * { "object": "instagram", "entry": [{ "id": "<IG_ID>", "time": 1765440000,
+ *   "messaging": [{ "sender": {"id": "<IGSID>"}, "recipient": {"id": "<IG_ID>"},
+ *                   "timestamp": 1765440000123,
+ *                   "message": { "mid": "aWdf...", "text": "hola", "is_echo": false } }] }] }
+ * En los ecos (mensajes que salieron de la cuenta) sender y recipient van invertidos e is_echo = true.
+ */
+export interface ItemMensajeria {
+  sender?: { id?: string };
+  recipient?: { id?: string };
+  timestamp?: number;
+  message?: {
+    mid?: string;
+    text?: string;
+    is_echo?: boolean;
+    is_deleted?: boolean;
+    is_unsupported?: boolean;
+    attachments?: unknown[];
+  };
+}
+
 export interface PayloadWebhook {
   object?: string;
   entry?: Array<{
     id?: string;
     time?: number;
     changes?: Array<{ field?: string; value?: unknown }>;
+    messaging?: Array<ItemMensajeria>;
   }>;
 }
 
@@ -77,6 +101,42 @@ export function extraerComentarios(payload: PayloadWebhook): EventoComentario[] 
         parentId: v.parent_id ?? null,
         cuentaId: entry.id ?? null,
         fecha: aFecha(entry.time),
+      });
+    }
+  }
+  return eventos;
+}
+
+export interface EventoMensaje {
+  /** entry.id: la cuenta que recibió el evento. */
+  cuentaId: string | null;
+  remitenteId: string | null;
+  destinatarioId: string | null;
+  mid: string;
+  texto: string | null;
+  esEco: boolean;
+  tieneAdjuntos: boolean;
+  fecha: Date | null;
+}
+
+/** Extrae los mensajes (incluidos ecos) de entry.messaging. Ignora lecturas, reacciones, borrados, etc. */
+export function extraerMensajes(payload: PayloadWebhook): EventoMensaje[] {
+  if (!payload || payload.object !== "instagram" || !Array.isArray(payload.entry)) return [];
+
+  const eventos: EventoMensaje[] = [];
+  for (const entry of payload.entry) {
+    for (const item of entry?.messaging ?? []) {
+      const m = item?.message;
+      if (!m?.mid || m.is_deleted || m.is_unsupported) continue;
+      eventos.push({
+        cuentaId: entry.id ?? null,
+        remitenteId: item.sender?.id ?? null,
+        destinatarioId: item.recipient?.id ?? null,
+        mid: String(m.mid),
+        texto: typeof m.text === "string" && m.text.trim() !== "" ? m.text : null,
+        esEco: m.is_echo === true,
+        tieneAdjuntos: Array.isArray(m.attachments) && m.attachments.length > 0,
+        fecha: aFecha(item.timestamp) ?? aFecha(entry.time),
       });
     }
   }

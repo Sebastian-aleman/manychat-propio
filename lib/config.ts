@@ -59,3 +59,9 @@ export function cronSecret(): string | undefined {
 export function alertaWebhookUrl(): string | undefined {
   return opcional("ALERTA_WEBHOOK_URL");
 }
+
+/** Horas que se pausa el bot en una conversación cuando contestas a mano. Default 12. */
+export function pausaBotHoras(): number {
+  const n = Number(opcional("PAUSA_BOT_HORAS"));
+  return Number.isFinite(n) && n > 0 ? n : 12;
+}

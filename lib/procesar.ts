@@ -1,18 +1,51 @@
+import { procesarMensaje } from "@/lib/chatbot/procesar-mensaje";
+import type { Cuenta } from "@/lib/db/tipos";
 import type { Contexto } from "@/lib/dependencias";
-import type { EventoComentario } from "@/lib/instagram/webhook";
+import type { EventoComentario, EventoMensaje } from "@/lib/instagram/webhook";
 import { describirError, procesarComentarios } from "@/lib/motor/procesar-comentario";
 
-/** Agrupa por la cuenta que recibió el evento (entry.id). */
-function agruparPorCuenta<T extends { cuentaId: string | null }>(eventos: T[]): Map<string, T[]> {
-  const grupos = new Map<string, T[]>();
-  for (const e of eventos) {
-    if (!e.cuentaId) {
-      console.warn("[ruteo] evento sin entry.id, se ignora");
-      continue;
-    }
-    grupos.set(e.cuentaId, [...(grupos.get(e.cuentaId) ?? []), e]);
+export interface EventosWebhook {
+  comentarios: EventoComentario[];
+  mensajes: EventoMensaje[];
+}
+
+/** Agrupa por la cuenta que recibió el evento (entry.id), conservando el orden. */
+function agruparPorCuenta(eventos: EventosWebhook): Map<string, EventosWebhook> {
+  const grupos = new Map<string, EventosWebhook>();
+  const grupo = (id: string) => {
+    if (!grupos.has(id)) grupos.set(id, { comentarios: [], mensajes: [] });
+    return grupos.get(id)!;
+  };
+  for (const c of eventos.comentarios) {
+    if (c.cuentaId) grupo(c.cuentaId).comentarios.push(c);
+    else console.warn("[ruteo] comentario sin entry.id, se ignora");
+  }
+  for (const m of eventos.mensajes) {
+    if (m.cuentaId) grupo(m.cuentaId).mensajes.push(m);
+    else console.warn("[ruteo] mensaje sin entry.id, se ignora");
   }
   return grupos;
+}
+
+async function procesarMensajes(mensajes: EventoMensaje[], cuenta: Cuenta, ctx: Contexto): Promise<void> {
+  const cliente = ctx.crearCliente(cuenta);
+  for (const m of mensajes) {
+    try {
+      const r = await procesarMensaje(m, {
+        repo: ctx.repo,
+        cliente,
+        cuenta,
+        n8n: ctx.n8n,
+        alertar: ctx.alertar,
+        ahora: ctx.ahora,
+        pausaBotHoras: ctx.pausaBotHoras,
+        esperaEcoMs: ctx.esperaEcoMs,
+      });
+      console.log("[chatbot]", m.mid, r.tipo);
+    } catch (error) {
+      console.error("[chatbot] fallo procesando", m.mid, describirError(error));
+    }
+  }
 }
 
 /**
@@ -20,20 +53,29 @@ function agruparPorCuenta<T extends { cuentaId: string | null }>(eventos: T[]): 
  * Rutea cada evento a su cuenta por entry.id; si la cuenta no existe o está inactiva,
  * se ignora y se deja en el log.
  */
-export async function procesarEventos(comentarios: EventoComentario[], ctx: Contexto): Promise<void> {
-  for (const [igId, eventos] of agruparPorCuenta(comentarios)) {
+export async function procesarEventos(eventos: EventosWebhook, ctx: Contexto): Promise<void> {
+  for (const [igId, grupo] of agruparPorCuenta(eventos)) {
+    const total = grupo.comentarios.length + grupo.mensajes.length;
     try {
       const cuenta = await ctx.repo.obtenerCuentaPorIgId(igId);
       if (!cuenta) {
-        console.warn(`[ruteo] cuenta desconocida ${igId}: se ignoran ${eventos.length} evento(s)`);
+        console.warn(`[ruteo] cuenta desconocida ${igId}: se ignoran ${total} evento(s)`);
         continue;
       }
       if (!cuenta.activa) {
-        console.warn(`[ruteo] cuenta inactiva ${igId} (${cuenta.nombre}): se ignoran ${eventos.length} evento(s)`);
+        console.warn(`[ruteo] cuenta inactiva ${igId} (${cuenta.nombre}): se ignoran ${total} evento(s)`);
         continue;
       }
-      const cliente = ctx.crearCliente(cuenta);
-      await procesarComentarios(eventos, { repo: ctx.repo, cliente, cuenta, alertar: ctx.alertar, ahora: ctx.ahora });
+      if (grupo.comentarios.length) {
+        await procesarComentarios(grupo.comentarios, {
+          repo: ctx.repo,
+          cliente: ctx.crearCliente(cuenta),
+          cuenta,
+          alertar: ctx.alertar,
+          ahora: ctx.ahora,
+        });
+      }
+      if (grupo.mensajes.length) await procesarMensajes(grupo.mensajes, cuenta, ctx);
     } catch (error) {
       console.error(`[ruteo] fallo procesando eventos de ${igId}`, describirError(error));
     }

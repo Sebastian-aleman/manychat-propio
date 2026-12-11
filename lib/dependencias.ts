@@ -1,5 +1,6 @@
 import { crearAlertador, type Alertador } from "@/lib/alertas";
-import { alertaWebhookUrl, claveCifrado, configInstagram, configSupabase } from "@/lib/config";
+import { alertaWebhookUrl, claveCifrado, configInstagram, configSupabase, pausaBotHoras } from "@/lib/config";
+import { crearClienteN8n, type ClienteN8n } from "@/lib/n8n";
 import { crearClienteSupabase, crearRepositorioSupabase } from "@/lib/db/supabase";
 import type { Cuenta, Repositorio } from "@/lib/db/tipos";
 import { crearClienteInstagram } from "@/lib/instagram/client";
@@ -13,6 +14,10 @@ export interface Contexto {
   crearCliente: (cuenta: Cuenta) => ClienteInstagram;
   clave: Buffer;
   alertar: Alertador;
+  n8n: ClienteN8n;
+  pausaBotHoras: number;
+  /** Espera antes de re-chequear un eco no reconocido. */
+  esperaEcoMs: number;
   ahora: () => Date;
 }
 
@@ -27,6 +32,9 @@ export function obtenerContexto(): Contexto {
     repo,
     clave,
     alertar: crearAlertador({ url: alertaWebhookUrl() }),
+    n8n: crearClienteN8n(),
+    pausaBotHoras: pausaBotHoras(),
+    esperaEcoMs: 3000,
     ahora: () => new Date(),
     crearCliente: (cuenta) =>
       crearClienteInstagram({

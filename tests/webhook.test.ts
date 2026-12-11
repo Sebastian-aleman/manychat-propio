@@ -25,7 +25,7 @@ vi.mock("@/lib/segundo-plano", () => ({
 let repo: RepositorioMemoria;
 let cliente: ReturnType<typeof clienteMock>;
 vi.mock("@/lib/dependencias", () => ({
-  obtenerContexto: () => ({ repo, crearCliente: () => cliente, clave: CLAVE_PRUEBA, alertar: async () => {}, ahora: () => new Date() }),
+  obtenerContexto: () => ({ repo, crearCliente: () => cliente, clave: CLAVE_PRUEBA, alertar: async () => {}, ahora: () => new Date(), n8n: { pedirRespuesta: async () => ({ respuesta: "" }) }, pausaBotHoras: 12, esperaEcoMs: 0 }),
 }));
 
 const { GET, POST } = await import("@/app/api/webhook/instagram/route");

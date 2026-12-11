@@ -75,6 +75,14 @@ export function crearClienteInstagram(opciones: OpcionesCliente): ClienteInstagr
       return { messageId: r?.message_id ?? null, recipientId: r?.recipient_id ?? null };
     },
 
+    async enviarMensaje({ igUserId, recipientId, texto }) {
+      const r = await postJson<{ recipient_id?: string; message_id?: string }>(
+        `${encodeURIComponent(igUserId)}/messages`,
+        { recipient: { id: recipientId }, message: { text: texto } },
+      );
+      return { messageId: r?.message_id ?? null, recipientId: r?.recipient_id ?? null };
+    },
+
     async responderComentario({ commentId, texto }) {
       const r = await postJson<{ id?: string }>(`${encodeURIComponent(commentId)}/replies`, { message: texto });
       return { id: r?.id ?? null };

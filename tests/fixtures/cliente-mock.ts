@@ -8,6 +8,10 @@ export function clienteMock() {
       messageId: "mid.prueba",
       recipientId: "990000000000001",
     })),
+    enviarMensaje: vi.fn<ClienteInstagram["enviarMensaje"]>(async ({ recipientId }) => ({
+      messageId: `mid.bot.${Math.random().toString(36).slice(2)}`,
+      recipientId,
+    })),
     responderComentario: vi.fn<ClienteInstagram["responderComentario"]>(async () => ({ id: "respuesta.prueba" })),
     refrescarToken: vi.fn<ClienteInstagram["refrescarToken"]>(async () => ({
       accessToken: "token-nuevo",

@@ -7,6 +7,13 @@ export interface ClienteInstagram {
     texto: string;
   }): Promise<{ messageId: string | null; recipientId: string | null }>;
 
+  /** Mensaje normal dentro de la ventana de 24 h: POST /{igUserId}/messages con recipient.id. */
+  enviarMensaje(params: {
+    igUserId: string;
+    recipientId: string;
+    texto: string;
+  }): Promise<{ messageId: string | null; recipientId: string | null }>;
+
   /** Respuesta pública: POST /{commentId}/replies. */
   responderComentario(params: { commentId: string; texto: string }): Promise<{ id: string | null }>;
 

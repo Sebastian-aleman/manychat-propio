@@ -94,3 +94,27 @@ Decisiones tomadas sin poder consultar. Se eligió siempre la opción más simpl
     comentario). Hasta 200 pendientes por corrida.
 37. **Cron cada 15 min requiere plan Pro de Vercel** (Hobby solo permite crons diarios). Se dejó
     como se pidió en `vercel.json`.
+38. **Cómo se reconoce un eco "de la app":** su `mid` está en `mensajes` (salientes del bot) o en
+    `envios_dm.message_id` (private replies); como respaldo, el mismo texto enviado por la app en
+    los últimos 10 min. Si no se reconoce, se espera 3 s y se vuelve a mirar una vez (el eco puede
+    llegar antes de que la app guarde el `mid`). Si sigue sin reconocerse → respuesta manual →
+    se guarda como saliente `origen = 'manual'` y se pausa el bot `PAUSA_BOT_HORAS`.
+    Riesgo aceptado: si contestas a mano con exactamente el mismo texto que mandó el bot hace
+    menos de 10 min, no se detecta como manual.
+39. **El saliente del bot se guarda antes de enviarlo** (`estado = 'enviando'`, `mid` null) y se
+    actualiza con el `mid` al confirmar; así su eco siempre se reconoce.
+40. **`historial` no incluye el mensaje actual** (ese va en `texto`): son los 10 anteriores en
+    orden cronológico, con `direccion`, `origen` (`usuario`/`bot`/`manual`), `texto` y `fecha`.
+41. **`pausar_bot: true` desde n8n pausa la conversación `PAUSA_BOT_HORAS`** (igual que una
+    respuesta manual), después de enviar la respuesta si la hay. `respuesta: ""` = no contestar.
+42. **Antes de enviar se vuelve a leer la conversación**: si mientras n8n pensaba contestaste a
+    mano o la pausaste en el panel, la respuesta del bot se descarta.
+43. **Mensajes sin texto** (fotos, audios, stickers) se guardan como `[adjunto]` en el resumen y no
+    se mandan a n8n. Reacciones, lecturas, borrados y mensajes no soportados se ignoran.
+44. **No hay cola por conversación:** si alguien manda 3 mensajes seguidos, se hacen 3 llamadas a
+    n8n en paralelo (una por entrega del webhook) y pueden salir 3 respuestas.
+45. **n8n devuelve un arreglo** (modo "All Incoming Items" de *Respond to Webhook*): se toma el
+    primer elemento. Cualquier otro formato inválido = error, no se envía nada y se alerta.
+46. **`username` en conversaciones** queda null: el webhook de `messages` no lo trae y no se hace
+    la llamada extra a la API de perfil (queda para después).
+47. **`maxDuration = 60` s** en el webhook: n8n (≤ 25 s) + Meta (≤ 10 s) caben con margen.

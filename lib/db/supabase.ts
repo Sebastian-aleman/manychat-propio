@@ -1,7 +1,10 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import type { ComentarioPendiente, Cuenta, NuevoComentario, NuevoEnvio, Regla, Repositorio, ResultadoComentario } from "./tipos";
+import type { ComentarioPendiente, Conversacion, Mensaje, Cuenta, NuevoComentario, NuevoEnvio, Regla, Repositorio, ResultadoComentario } from "./tipos";
 
 const VIOLACION_UNIQUE = "23505";
+const COLUMNAS_CONVERSACION =
+  "id, cuenta_id, ig_scoped_id, username, ultimo_mensaje_usuario, ultimo_mensaje_texto, ultimo_mensaje_en, bot_pausado_hasta, bot_activo";
+const COLUMNAS_MENSAJE = "id, cuenta_id, conversacion_id, mid, direccion, origen, texto, estado, error, fecha, creado_en";
 const COLUMNAS_CUENTA =
   "id, ig_user_id, nombre, token_cifrado, token_expira, token_actualizado_en, n8n_webhook_url, activa";
 
@@ -111,6 +114,89 @@ export function crearRepositorioSupabase(db: SupabaseClient): Repositorio {
         .eq("estado", "enviado");
       if (error) fallar("existeEnvioExitoso", error);
       return (count ?? 0) > 0;
+    },
+
+    // --- chatbot ---
+    async obtenerOCrearConversacion(cuentaId, igScopedId) {
+      const buscar = async () => {
+        const { data, error } = await db
+          .from("conversaciones")
+          .select(COLUMNAS_CONVERSACION)
+          .eq("cuenta_id", cuentaId)
+          .eq("ig_scoped_id", igScopedId)
+          .maybeSingle();
+        if (error) fallar("obtenerOCrearConversacion", error);
+        return data as Conversacion | null;
+      };
+      const existente = await buscar();
+      if (existente) return existente;
+      const { data, error } = await db
+        .from("conversaciones")
+        .insert({ cuenta_id: cuentaId, ig_scoped_id: igScopedId })
+        .select(COLUMNAS_CONVERSACION)
+        .single();
+      if (!error) return data as Conversacion;
+      if (error.code === VIOLACION_UNIQUE) {
+        const otra = await buscar(); // carrera: otro proceso la creó
+        if (otra) return otra;
+      }
+      fallar("obtenerOCrearConversacion", error);
+    },
+
+    async obtenerConversacion(id) {
+      const { data, error } = await db.from("conversaciones").select(COLUMNAS_CONVERSACION).eq("id", id).maybeSingle();
+      if (error) fallar("obtenerConversacion", error);
+      return (data as Conversacion | null) ?? null;
+    },
+
+    async actualizarConversacion(id, cambios) {
+      const { error } = await db.from("conversaciones").update(cambios).eq("id", id);
+      if (error) fallar("actualizarConversacion", error);
+    },
+
+    async insertarMensaje(m) {
+      const { data, error } = await db.from("mensajes").insert(m).select("id").single();
+      if (!error) return (data as { id: number }).id;
+      if (error.code === VIOLACION_UNIQUE) return null;
+      fallar("insertarMensaje", error);
+    },
+
+    async actualizarMensaje(id, cambios) {
+      const { error } = await db.from("mensajes").update(cambios).eq("id", id);
+      if (error) fallar("actualizarMensaje", error);
+    },
+
+    async historial(conversacionId, limite, excluirId) {
+      let q = db.from("mensajes").select(COLUMNAS_MENSAJE).eq("conversacion_id", conversacionId);
+      if (excluirId !== undefined) q = q.neq("id", excluirId);
+      const { data, error } = await q.order("fecha", { ascending: false }).order("id", { ascending: false }).limit(limite);
+      if (error) fallar("historial", error);
+      return ((data ?? []) as Mensaje[]).reverse();
+    },
+
+    async esEnvioDeLaApp(cuentaId, eco) {
+      const desde = eco.desde.toISOString();
+      const consultas = [
+        db.from("mensajes").select("id", { count: "exact", head: true })
+          .eq("cuenta_id", cuentaId).eq("mid", eco.mid).neq("origen", "manual"),
+        db.from("envios_dm").select("id", { count: "exact", head: true })
+          .eq("cuenta_id", cuentaId).eq("message_id", eco.mid),
+      ];
+      if (eco.texto) {
+        consultas.push(
+          db.from("mensajes").select("id", { count: "exact", head: true })
+            .eq("cuenta_id", cuentaId).eq("direccion", "saliente").eq("origen", "bot")
+            .eq("texto", eco.texto).gte("creado_en", desde),
+          db.from("envios_dm").select("id", { count: "exact", head: true })
+            .eq("cuenta_id", cuentaId).eq("mensaje", eco.texto).gte("creado_en", desde),
+        );
+      }
+      for (const consulta of consultas) {
+        const { count, error } = await consulta;
+        if (error) fallar("esEnvioDeLaApp", error);
+        if ((count ?? 0) > 0) return true;
+      }
+      return false;
     },
   };
 }

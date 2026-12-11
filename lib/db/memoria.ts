@@ -1,4 +1,4 @@
-import type { Cuenta, NuevoComentario, NuevoEnvio, Regla, Repositorio, ResultadoComentario } from "./tipos";
+import type { Conversacion, Mensaje, NuevoMensaje, CambiosConversacion, EstadoMensaje, Cuenta, NuevoComentario, NuevoEnvio, Regla, Repositorio, ResultadoComentario } from "./tipos";
 
 export interface ComentarioMemoria extends NuevoComentario {
   resultado: ResultadoComentario;
@@ -13,7 +13,9 @@ export class RepositorioMemoria implements Repositorio {
   cuentas: Cuenta[] = [];
   reglas: Regla[] = [];
   comentarios = new Map<string, ComentarioMemoria>();
-  envios: NuevoEnvio[] = [];
+  envios: (NuevoEnvio & { creado_en: Date })[] = [];
+  conversaciones: Conversacion[] = [];
+  mensajes: Mensaje[] = [];
   /** Reloj usado para creado_en/actualizado_en (los tests lo pueden fijar). */
   reloj: () => Date = () => new Date();
 
@@ -71,7 +73,7 @@ export class RepositorioMemoria implements Repositorio {
   }
 
   async registrarEnvio(envio: NuevoEnvio) {
-    this.envios.push(envio);
+    this.envios.push({ ...envio, creado_en: this.reloj() });
   }
 
   // --- cron de pendientes ---
@@ -97,5 +99,72 @@ export class RepositorioMemoria implements Repositorio {
 
   async existeEnvioExitoso(commentId: string) {
     return this.envios.some((e) => e.comment_id === commentId && e.estado === "enviado");
+  }
+
+  // --- chatbot ---
+  async obtenerOCrearConversacion(cuentaId: number, igScopedId: string) {
+    let c = this.conversaciones.find((x) => x.cuenta_id === cuentaId && x.ig_scoped_id === igScopedId);
+    if (!c) {
+      c = {
+        id: this.conversaciones.length + 1,
+        cuenta_id: cuentaId,
+        ig_scoped_id: igScopedId,
+        username: null,
+        ultimo_mensaje_usuario: null,
+        ultimo_mensaje_texto: null,
+        ultimo_mensaje_en: null,
+        bot_pausado_hasta: null,
+        bot_activo: true,
+      };
+      this.conversaciones.push(c);
+    }
+    return { ...c };
+  }
+
+  async obtenerConversacion(id: number) {
+    const c = this.conversaciones.find((x) => x.id === id);
+    return c ? { ...c } : null;
+  }
+
+  async actualizarConversacion(id: number, cambios: CambiosConversacion) {
+    const c = this.conversaciones.find((x) => x.id === id);
+    if (c) Object.assign(c, cambios);
+  }
+
+  async insertarMensaje(m: NuevoMensaje) {
+    if (m.mid && this.mensajes.some((x) => x.mid === m.mid)) return null;
+    const id = this.mensajes.length + 1;
+    this.mensajes.push({ error: null, ...m, id, creado_en: this.reloj().toISOString() });
+    return id;
+  }
+
+  async actualizarMensaje(id: number, cambios: { estado?: EstadoMensaje; error?: string | null; mid?: string | null }) {
+    const m = this.mensajes.find((x) => x.id === id);
+    if (m) Object.assign(m, cambios);
+  }
+
+  async historial(conversacionId: number, limite: number, excluirId?: number) {
+    return this.mensajes
+      .filter((m) => m.conversacion_id === conversacionId && m.id !== excluirId)
+      .sort((a, b) => a.fecha.localeCompare(b.fecha) || a.id - b.id)
+      .slice(-limite);
+  }
+
+  async esEnvioDeLaApp(cuentaId: number, eco: { mid: string; texto: string | null; desde: Date }) {
+    const desde = eco.desde.toISOString();
+    return (
+      this.mensajes.some((m) => m.cuenta_id === cuentaId && m.mid === eco.mid && m.origen !== "manual") ||
+      this.envios.some((e) => e.cuenta_id === cuentaId && e.message_id === eco.mid) ||
+      (eco.texto !== null &&
+        (this.mensajes.some(
+          (m) =>
+            m.cuenta_id === cuentaId &&
+            m.direccion === "saliente" &&
+            m.origen === "bot" &&
+            m.texto === eco.texto &&
+            m.creado_en >= desde,
+        ) ||
+          this.envios.some((e) => e.cuenta_id === cuentaId && e.mensaje === eco.texto && e.creado_en.toISOString() >= desde)))
+    );
   }
 }

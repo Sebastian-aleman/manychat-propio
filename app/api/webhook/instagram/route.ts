@@ -1,12 +1,14 @@
 import { appSecret, verifyToken } from "@/lib/config";
 import { validarFirma } from "@/lib/firma";
-import { extraerComentarios, type PayloadWebhook } from "@/lib/instagram/webhook";
+import { extraerComentarios, extraerMensajes, type PayloadWebhook } from "@/lib/instagram/webhook";
 import { obtenerContexto } from "@/lib/dependencias";
 import { procesarEventos } from "@/lib/procesar";
 import { enSegundoPlano } from "@/lib/segundo-plano";
 
 export const runtime = "nodejs"; // node:crypto
 export const dynamic = "force-dynamic";
+// n8n puede tardar hasta 25 s + las llamadas a Meta; after() corre dentro de este límite.
+export const maxDuration = 60;
 
 /** Verificación del webhook: Meta manda hub.mode, hub.verify_token y hub.challenge. */
 export async function GET(req: Request): Promise<Response> {
@@ -22,7 +24,7 @@ export async function GET(req: Request): Promise<Response> {
   return new Response("Forbidden", { status: 403 });
 }
 
-/** Eventos: valida firma, responde 200 rápido y procesa en segundo plano. */
+/** Eventos ("comments" y "messages"): valida firma, responde 200 rápido y procesa en segundo plano. */
 export async function POST(req: Request): Promise<Response> {
   const cuerpoCrudo = await req.text();
 
@@ -37,8 +39,8 @@ export async function POST(req: Request): Promise<Response> {
     return new Response("Invalid JSON", { status: 400 });
   }
 
-  const eventos = extraerComentarios(payload);
-  if (eventos.length > 0) {
+  const eventos = { comentarios: extraerComentarios(payload), mensajes: extraerMensajes(payload) };
+  if (eventos.comentarios.length + eventos.mensajes.length > 0) {
     enSegundoPlano(async () => procesarEventos(eventos, obtenerContexto()));
   }
 

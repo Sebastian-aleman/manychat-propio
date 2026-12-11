@@ -54,6 +54,44 @@ export interface ComentarioPendiente extends NuevoComentario {
   actualizado_en: string;
 }
 
+export interface Conversacion {
+  id: number;
+  cuenta_id: number;
+  ig_scoped_id: string;
+  username: string | null;
+  ultimo_mensaje_usuario: string | null;
+  ultimo_mensaje_texto: string | null;
+  ultimo_mensaje_en: string | null;
+  bot_pausado_hasta: string | null;
+  bot_activo: boolean;
+}
+
+export type CambiosConversacion = Partial<
+  Pick<
+    Conversacion,
+    "username" | "ultimo_mensaje_usuario" | "ultimo_mensaje_texto" | "ultimo_mensaje_en" | "bot_pausado_hasta" | "bot_activo"
+  >
+>;
+
+export type EstadoMensaje = "recibido" | "respondido" | "sin_respuesta" | "enviando" | "enviado" | "error";
+
+export interface NuevoMensaje {
+  cuenta_id: number;
+  conversacion_id: number;
+  mid: string | null;
+  direccion: "entrante" | "saliente";
+  origen: "usuario" | "bot" | "manual";
+  texto: string | null;
+  estado: EstadoMensaje;
+  error?: string | null;
+  fecha: string;
+}
+
+export interface Mensaje extends NuevoMensaje {
+  id: number;
+  creado_en: string;
+}
+
 /** Acceso a datos. Implementación real en ./supabase.ts; en tests, ./memoria.ts. */
 export interface Repositorio {
   // --- cuentas ---
@@ -81,4 +119,19 @@ export interface Repositorio {
    */
   reclamarPendiente(commentId: string, antesDe: Date, intentosVistos: number): Promise<boolean>;
   existeEnvioExitoso(commentId: string): Promise<boolean>;
+
+  // --- chatbot ---
+  obtenerOCrearConversacion(cuentaId: number, igScopedId: string): Promise<Conversacion>;
+  obtenerConversacion(id: number): Promise<Conversacion | null>;
+  actualizarConversacion(id: number, cambios: CambiosConversacion): Promise<void>;
+  /** Inserta un mensaje. Devuelve su id, o null si el `mid` ya existía (duplicado). */
+  insertarMensaje(mensaje: NuevoMensaje): Promise<number | null>;
+  actualizarMensaje(id: number, cambios: { estado?: EstadoMensaje; error?: string | null; mid?: string | null }): Promise<void>;
+  /** Últimos `limite` mensajes de la conversación en orden cronológico, sin `excluirId`. */
+  historial(conversacionId: number, limite: number, excluirId?: number): Promise<Mensaje[]>;
+  /**
+   * ¿Este mensaje (eco) lo mandó esta app? Busca el `mid` en mensajes salientes y en envios_dm,
+   * y como respaldo el mismo texto enviado por la app desde `desde`.
+   */
+  esEnvioDeLaApp(cuentaId: number, eco: { mid: string; texto: string | null; desde: Date }): Promise<boolean>;
 }
