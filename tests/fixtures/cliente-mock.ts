@@ -13,6 +13,7 @@ export function clienteMock() {
       recipientId,
     })),
     responderComentario: vi.fn<ClienteInstagram["responderComentario"]>(async () => ({ id: "respuesta.prueba" })),
+    listarMedia: vi.fn<ClienteInstagram["listarMedia"]>(async () => []),
     refrescarToken: vi.fn<ClienteInstagram["refrescarToken"]>(async () => ({
       accessToken: "token-nuevo",
       expiraEnSegundos: 5184000,

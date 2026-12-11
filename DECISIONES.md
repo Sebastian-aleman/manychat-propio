@@ -118,3 +118,25 @@ Decisiones tomadas sin poder consultar. Se eligió siempre la opción más simpl
 46. **`username` en conversaciones** queda null: el webhook de `messages` no lo trae y no se hace
     la llamada extra a la API de perfil (queda para después).
 47. **`maxDuration = 60` s** en el webhook: n8n (≤ 25 s) + Meta (≤ 10 s) caben con margen.
+48. **El panel lee y escribe con la service role** después de validar en el servidor que la sesión
+    de Supabase Auth es de `ADMIN_EMAIL`. Las tablas siguen con RLS sin políticas, así que aunque
+    alguien se registre en Supabase Auth con otro correo no puede leer nada. Cada página y cada
+    Server Action llama a `requerirAdmin()`; el `proxy.ts` solo refresca la sesión y manda a
+    `/login` si no hay sesión.
+49. **Magic link con `shouldCreateUser: true`** para que el primer login cree tu usuario. Se
+    recomienda desactivar los registros públicos en Supabase después del primer acceso. El enlace
+    debe abrirse en el mismo navegador donde se pidió (flujo PKCE).
+50. **Clave anon en `SUPABASE_ANON_KEY` (solo servidor)**, no `NEXT_PUBLIC_*`: todo el login ocurre
+    en el servidor, no hace falta exponerla al navegador.
+51. **Cuenta del panel por cookie** (`cuenta_panel`); por defecto la primera activa. El selector
+    solo aparece si hay más de una cuenta. La cuenta `MIGRAR` no se muestra.
+52. **"Pausar bot" en el panel = `bot_activo = false` indefinido** (hasta reactivarlo).
+    "Reactivar" pone `bot_activo = true` y borra `bot_pausado_hasta`. La pausa automática por
+    respuesta manual o por `pausar_bot` de n8n es temporal (`bot_pausado_hasta`).
+53. **La página de Cuentas es de solo lectura.** Alta, token y URL de n8n se cambian con
+    `npm run cuenta:alta`, para que el token nunca pase por el navegador.
+54. **Fechas del panel en `ZONA_HORARIA`** (IANA, p. ej. `America/Mexico_City`); por defecto UTC.
+55. **Lista de reels: últimos 50 de `GET /me/media`** (reels y publicaciones, porque una regla
+    también puede aplicar a un post). Hay un campo para pegar el ID a mano si no aparece.
+56. **Miniaturas con `<img>`** en vez de `next/image`: vienen del CDN de Instagram con URLs que
+    caducan y no vale la pena configurar `remotePatterns`.

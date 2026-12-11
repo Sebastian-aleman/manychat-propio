@@ -1,4 +1,4 @@
-import { ErrorApiInstagram, type ClienteInstagram } from "./tipos";
+import { ErrorApiInstagram, type ClienteInstagram, type Media } from "./tipos";
 
 export interface OpcionesCliente {
   /** p. ej. "https://graph.instagram.com" */
@@ -86,6 +86,31 @@ export function crearClienteInstagram(opciones: OpcionesCliente): ClienteInstagr
     async responderComentario({ commentId, texto }) {
       const r = await postJson<{ id?: string }>(`${encodeURIComponent(commentId)}/replies`, { message: texto });
       return { id: r?.id ?? null };
+    },
+
+    async listarMedia(limite = 50) {
+      const url = new URL(urlVersionada("me/media"));
+      url.searchParams.set(
+        "fields",
+        "id,caption,media_type,media_product_type,thumbnail_url,media_url,permalink,timestamp",
+      );
+      url.searchParams.set("limit", String(limite));
+      const token = await opciones.obtenerToken();
+      const r = await pedir<{ data?: Array<Record<string, string | undefined>> }>(url.toString(), {
+        method: "GET",
+        headers: { authorization: `Bearer ${token}` },
+      });
+      return (r?.data ?? []).map(
+        (m): Media => ({
+          id: String(m.id),
+          caption: m.caption ?? null,
+          media_type: m.media_type ?? null,
+          media_product_type: m.media_product_type ?? null,
+          miniatura: m.thumbnail_url ?? (m.media_type === "IMAGE" || m.media_type === "CAROUSEL_ALBUM" ? m.media_url ?? null : null),
+          permalink: m.permalink ?? null,
+          timestamp: m.timestamp ?? null,
+        }),
+      );
     },
 
     async refrescarToken(tokenActual: string) {

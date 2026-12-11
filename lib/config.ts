@@ -65,3 +65,18 @@ export function pausaBotHoras(): number {
   const n = Number(opcional("PAUSA_BOT_HORAS"));
   return Number.isFinite(n) && n > 0 ? n : 12;
 }
+
+/** Supabase Auth del panel (clave pública anon/publishable). */
+export function configAuth(): { url: string; anonKey: string } {
+  return { url: requerida("SUPABASE_URL"), anonKey: requerida("SUPABASE_ANON_KEY") };
+}
+
+/** Único correo con acceso al panel. */
+export function adminEmail(): string | undefined {
+  return opcional("ADMIN_EMAIL")?.toLowerCase();
+}
+
+/** URL pública de la app (para el enlace del magic link). */
+export function appUrl(): string | undefined {
+  return opcional("APP_URL")?.replace(/\/+$/, "");
+}

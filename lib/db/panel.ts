@@ -1,0 +1,155 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Conversacion, Mensaje, Regla } from "./tipos";
+
+/** Consultas del panel (service role). Llamar SOLO después de requerirAdmin(). */
+
+export interface CuentaPanel {
+  id: number;
+  ig_user_id: string;
+  nombre: string;
+  tiene_token: boolean;
+  token_expira: string | null;
+  token_actualizado_en: string | null;
+  n8n_webhook_url: string | null;
+  activa: boolean;
+}
+
+export interface EnvioPanel {
+  id: number;
+  comment_id: string;
+  media_id: string | null;
+  regla_id: number | null;
+  username: string | null;
+  mensaje: string;
+  estado: "enviado" | "error";
+  error: string | null;
+  respuesta_publica_estado: "omitida" | "enviada" | "error";
+  respuesta_publica_error: string | null;
+  creado_en: string;
+}
+
+export interface DatosRegla {
+  reel_id: string | null;
+  palabra_clave: string;
+  mensaje: string;
+  link: string | null;
+  respuesta_publica: string | null;
+  activa: boolean;
+}
+
+function revisar<T>(operacion: string, r: { data: T; error: { message: string } | null }): T {
+  if (r.error) throw new Error(`${operacion}: ${r.error.message}`);
+  return r.data;
+}
+
+export async function listarCuentas(db: SupabaseClient): Promise<CuentaPanel[]> {
+  const filas = revisar(
+    "listarCuentas",
+    await db
+      .from("cuentas")
+      .select("id, ig_user_id, nombre, token_cifrado, token_expira, token_actualizado_en, n8n_webhook_url, activa")
+      .neq("ig_user_id", "MIGRAR")
+      .order("id"),
+  ) as Array<CuentaPanel & { token_cifrado: string | null }>;
+  // El token cifrado nunca sale del servidor.
+  return filas.map(({ token_cifrado, ...c }) => ({ ...c, tiene_token: Boolean(token_cifrado?.startsWith("v1:")) }));
+}
+
+// --- reglas ---
+const COLUMNAS_REGLA = "id, cuenta_id, reel_id, palabra_clave, mensaje, link, respuesta_publica, activa";
+
+export async function listarReglas(db: SupabaseClient, cuentaId: number): Promise<Regla[]> {
+  return revisar(
+    "listarReglas",
+    await db.from("reglas").select(COLUMNAS_REGLA).eq("cuenta_id", cuentaId).order("activa", { ascending: false }).order("id"),
+  ) as Regla[];
+}
+
+export async function obtenerRegla(db: SupabaseClient, cuentaId: number, id: number): Promise<Regla | null> {
+  return revisar(
+    "obtenerRegla",
+    await db.from("reglas").select(COLUMNAS_REGLA).eq("cuenta_id", cuentaId).eq("id", id).maybeSingle(),
+  ) as Regla | null;
+}
+
+export async function crearRegla(db: SupabaseClient, cuentaId: number, datos: DatosRegla): Promise<void> {
+  revisar("crearRegla", await db.from("reglas").insert({ ...datos, cuenta_id: cuentaId }));
+}
+
+export async function actualizarRegla(db: SupabaseClient, cuentaId: number, id: number, datos: Partial<DatosRegla>) {
+  revisar("actualizarRegla", await db.from("reglas").update(datos).eq("cuenta_id", cuentaId).eq("id", id));
+}
+
+// --- envíos ---
+export async function listarEnvios(
+  db: SupabaseClient,
+  cuentaId: number,
+  filtros: { mediaId?: string; estado?: string },
+): Promise<EnvioPanel[]> {
+  let q = db
+    .from("envios_dm")
+    .select(
+      "id, comment_id, media_id, regla_id, username, mensaje, estado, error, respuesta_publica_estado, respuesta_publica_error, creado_en",
+    )
+    .eq("cuenta_id", cuentaId);
+  if (filtros.mediaId) q = q.eq("media_id", filtros.mediaId);
+  if (filtros.estado === "enviado" || filtros.estado === "error") q = q.eq("estado", filtros.estado);
+  return revisar("listarEnvios", await q.order("creado_en", { ascending: false }).limit(200)) as EnvioPanel[];
+}
+
+/** Reels/publicaciones que tienen envíos (para el filtro). */
+export async function reelsConEnvios(db: SupabaseClient, cuentaId: number): Promise<string[]> {
+  const filas = revisar(
+    "reelsConEnvios",
+    await db.from("envios_dm").select("media_id").eq("cuenta_id", cuentaId).not("media_id", "is", null).limit(2000),
+  ) as Array<{ media_id: string }>;
+  return [...new Set(filas.map((f) => f.media_id))];
+}
+
+// --- conversaciones ---
+const COLUMNAS_CONVERSACION =
+  "id, cuenta_id, ig_scoped_id, username, ultimo_mensaje_usuario, ultimo_mensaje_texto, ultimo_mensaje_en, bot_pausado_hasta, bot_activo";
+
+export async function listarConversaciones(db: SupabaseClient, cuentaId: number): Promise<Conversacion[]> {
+  return revisar(
+    "listarConversaciones",
+    await db
+      .from("conversaciones")
+      .select(COLUMNAS_CONVERSACION)
+      .eq("cuenta_id", cuentaId)
+      .order("ultimo_mensaje_en", { ascending: false, nullsFirst: false })
+      .limit(200),
+  ) as Conversacion[];
+}
+
+export async function obtenerConversacionPanel(db: SupabaseClient, cuentaId: number, id: number) {
+  return revisar(
+    "obtenerConversacion",
+    await db.from("conversaciones").select(COLUMNAS_CONVERSACION).eq("cuenta_id", cuentaId).eq("id", id).maybeSingle(),
+  ) as Conversacion | null;
+}
+
+export async function mensajesDeConversacion(db: SupabaseClient, conversacionId: number): Promise<Mensaje[]> {
+  const filas = revisar(
+    "mensajesDeConversacion",
+    await db
+      .from("mensajes")
+      .select("id, cuenta_id, conversacion_id, mid, direccion, origen, texto, estado, error, fecha, creado_en")
+      .eq("conversacion_id", conversacionId)
+      .order("fecha", { ascending: false })
+      .limit(200),
+  ) as Mensaje[];
+  return filas.reverse();
+}
+
+/** Reactivar = bot_activo y sin pausa temporal. Pausar = bot_activo false (hasta reactivarlo). */
+export async function cambiarBot(db: SupabaseClient, cuentaId: number, id: number, activo: boolean) {
+  revisar(
+    "cambiarBot",
+    await db
+      .from("conversaciones")
+      .update(activo ? { bot_activo: true, bot_pausado_hasta: null } : { bot_activo: false })
+      .eq("cuenta_id", cuentaId)
+      .eq("id", id),
+  );
+}

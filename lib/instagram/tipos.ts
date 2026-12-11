@@ -1,3 +1,14 @@
+export interface Media {
+  id: string;
+  caption: string | null;
+  media_type: string | null;
+  media_product_type: string | null;
+  /** Miniatura: thumbnail_url en videos/reels, media_url en imágenes. */
+  miniatura: string | null;
+  permalink: string | null;
+  timestamp: string | null;
+}
+
 /** Contrato del cliente de la API de Instagram. Implementado en ./client.ts; en tests se mockea. */
 export interface ClienteInstagram {
   /** Private reply: POST /{igUserId}/messages con recipient.comment_id. */
@@ -16,6 +27,9 @@ export interface ClienteInstagram {
 
   /** Respuesta pública: POST /{commentId}/replies. */
   responderComentario(params: { commentId: string; texto: string }): Promise<{ id: string | null }>;
+
+  /** GET /me/media: publicaciones y reels de la cuenta (más recientes primero). */
+  listarMedia(limite?: number): Promise<Media[]>;
 
   /** GET /refresh_access_token?grant_type=ig_refresh_token. */
   refrescarToken(tokenActual: string): Promise<{ accessToken: string; expiraEnSegundos: number | null }>;
