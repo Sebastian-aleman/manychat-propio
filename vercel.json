@@ -1,6 +1,3 @@
 {
-  "crons": [
-    { "path": "/api/cron/refrescar-token", "schedule": "0 9 * * *" },
-    { "path": "/api/cron/revisar-pendientes", "schedule": "*/15 * * * *" }
-  ]
+  "crons": [{ "path": "/api/cron/refrescar-token", "schedule": "0 9 * * *" }]
 }

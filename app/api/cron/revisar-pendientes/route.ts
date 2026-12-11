@@ -7,7 +7,10 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-/** Reprocesa comentarios atorados en "pendiente". Lo llama Vercel Cron cada 15 min. */
+/**
+ * Reprocesa comentarios atorados en "pendiente". Lo llama n8n cada 15 min con
+ * "Authorization: Bearer $CRON_SECRET" (no está en vercel.json).
+ */
 export async function GET(req: Request): Promise<Response> {
   if (!cronAutorizado(req)) return new Response("Unauthorized", { status: 401 });
   try {

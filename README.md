@@ -37,9 +37,9 @@ Instagram ── webhook ──▶ POST /api/webhook/instagram
                       → POST a n8n (timeout 25 s) → ≤ 24 h desde su último mensaje?
                       → POST /{IG_ID}/messages {recipient:{id}} → mensajes
 
-Vercel Cron
-  /api/cron/refrescar-token     diario 09:00 UTC  renueva tokens, alerta si fallan o vencen en < 10 días
-  /api/cron/revisar-pendientes  cada 15 min       reprocesa comentarios atorados sin duplicar envíos
+Crons (protegidos con CRON_SECRET)
+  /api/cron/refrescar-token     Vercel Cron, diario 09:00 UTC  renueva tokens, alerta si fallan o vencen en < 10 días
+  /api/cron/revisar-pendientes  n8n, cada 15 min               reprocesa comentarios atorados sin duplicar envíos
 ```
 
 ## Correrlo en local
@@ -243,17 +243,31 @@ correo), la app hace `POST` con:
 `comentarios_pendientes`, `envio_fallido`, `n8n_fallo`. `cuenta` es el nombre de la cuenta o
 `null`. Sin la variable, las alertas solo quedan en el log de Vercel.
 
-## 6. Crons (Vercel)
+## 6. Crons
 
-Definidos en `vercel.json` y protegidos con `CRON_SECRET` (Vercel manda
-`Authorization: Bearer $CRON_SECRET`):
+Las dos rutas exigen la cabecera `Authorization: Bearer $CRON_SECRET` (sin ella responden 401).
 
-- `/api/cron/refrescar-token`, diario: renueva con `GET /refresh_access_token` los tokens con 7 días
-  o más y alerta si falla o si a alguno le quedan menos de 10 días.
-- `/api/cron/revisar-pendientes`, cada 15 min: comentarios en `pendiente` por más de 10 min. Si ya
-  hay un envío exitoso no se reenvía; si siguen dentro de los 7 días se reprocesan (máx. 3
-  intentos); si no, quedan en `error`. Siempre alerta con el resumen.
-  **Un cron cada 15 min necesita el plan Pro de Vercel** (Hobby solo permite crons diarios).
+- `/api/cron/refrescar-token`, **diario desde Vercel Cron** (`vercel.json`; Vercel manda la
+  cabecera solo): renueva con `GET /refresh_access_token` los tokens con 7 días o más y alerta si
+  falla o si a alguno le quedan menos de 10 días.
+- `/api/cron/revisar-pendientes`, **cada 15 min desde n8n** (no está en `vercel.json`, así
+  funciona en el plan Hobby): comentarios en `pendiente` por más de 10 min. Si ya hay un envío
+  exitoso no se reenvía; si siguen dentro de los 7 días se reprocesan (máx. 3 intentos); si no,
+  quedan en `error`. Si encontró alguno, alerta con el resumen.
+
+### Workflow de n8n para revisar-pendientes
+
+1. Nodo **Schedule Trigger**: *Trigger Interval* = Minutes, *Minutes Between Triggers* = 15.
+2. Nodo **HTTP Request**:
+   - *Method*: `GET`
+   - *URL*: `https://TU-DOMINIO/api/cron/revisar-pendientes`
+   - *Authentication*: Generic Credential Type → **Header Auth**, con *Name* `Authorization` y
+     *Value* `Bearer TU_CRON_SECRET` (guárdalo como credencial de n8n, no en el nodo).
+   - *Timeout* (en *Options*): 70000 ms (la ruta puede tardar hasta 60 s).
+
+Responde `{"ok": true, "revisados": N, "resultados": [...]}` (HTTP 200) o `{"ok": false, "error": "..."}`
+(HTTP 500). Las alertas de pendientes ya llegan por `ALERTA_WEBHOOK_URL`; en n8n basta con
+avisarte si la llamada falla (HTTP distinto de 200 o sin respuesta).
 
 Para probarlos a mano:
 

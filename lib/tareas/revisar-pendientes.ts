@@ -32,7 +32,7 @@ function aEvento(p: ComentarioPendiente, cuenta: Cuenta): EventoComentario {
 }
 
 /**
- * Cron cada 15 min. Comentarios en "pendiente" por más de 10 min (la función murió a mitad):
+ * Cada 15 min (lo dispara n8n). Comentarios en "pendiente" por más de 10 min (la función murió a mitad):
  *  - si ya hay un envío exitoso para ese comment_id → NO se reenvía; se marca "enviado";
  *  - si pasaron más de 7 días, se agotaron los intentos o la cuenta ya no está activa → "error";
  *  - si no, se reprocesa (una sola vez por corrida, con reclamo atómico para no duplicar).
