@@ -26,3 +26,15 @@ Decisiones tomadas sin poder consultar. Se eligió siempre la opción más simpl
     milisegundos; se interpreta como segundos si es < 1e12 y como milisegundos si no.
 11. **Firma inválida → 401; JSON inválido → 400; todo lo demás → 200**, incluso si el evento no es
     de comentarios o el procesamiento falla después.
+12. **Coincidencia por palabra/frase completa** tras normalizar (minúsculas, sin acentos, sin
+    signos ni emojis). "info" coincide con "mándame INFO!" pero no con "información". Una palabra
+    clave que queda vacía al normalizar (p. ej. solo emojis) nunca coincide.
+13. **Orden del motor:** ignorar propio → reclamar `comment_id` → revisar 7 días → buscar regla →
+    DM → respuesta pública → registrar. Se reclama antes de enviar para que dos entregas
+    simultáneas del mismo webhook no manden dos DMs.
+14. **Sin reintentos.** Si el DM falla queda `estado = 'error'` en `envios_dm` y el comentario en
+    `error`; no se reintenta (reintentar arriesga violar "1 private reply por comentario" si Meta
+    sí lo procesó). Reintento manual queda pendiente.
+15. **La respuesta pública solo se manda si el DM salió bien** (normalmente dice "te lo mandé por DM").
+16. **`{username}` se reemplaza sin `@`.** Si el webhook no trae username, queda vacío.
+17. **Respuestas a comentarios (`parent_id`) también se procesan**, igual que comentarios raíz.
