@@ -1,4 +1,4 @@
-import type { Repositorio } from "@/lib/db/tipos";
+import type { Cuenta, Repositorio } from "@/lib/db/tipos";
 import type { EventoComentario } from "@/lib/instagram/webhook";
 import { ErrorApiInstagram, type ClienteInstagram } from "@/lib/instagram/tipos";
 import { llenarPlantilla } from "./plantilla";
@@ -9,9 +9,10 @@ export const VENTANA_PRIVATE_REPLY_MS = 7 * 24 * 60 * 60 * 1000;
 
 export interface DependenciasMotor {
   repo: Repositorio;
+  /** Cliente autenticado con el token de `cuenta`. */
   cliente: ClienteInstagram;
-  /** ID de mi cuenta de Instagram (para ignorar mis propios comentarios). */
-  igUserId: string;
+  /** Cuenta que recibió el comentario. */
+  cuenta: Cuenta;
   ahora?: () => Date;
 }
 
@@ -38,7 +39,8 @@ export async function procesarComentario(
   evento: EventoComentario,
   deps: DependenciasMotor,
 ): Promise<ResultadoProceso> {
-  const { repo, cliente, igUserId } = deps;
+  const { repo, cliente, cuenta } = deps;
+  const igUserId = cuenta.ig_user_id;
   const ahora = deps.ahora?.() ?? new Date();
 
   // 1. Ignorar comentarios de mi propia cuenta (incluye mis respuestas públicas).
@@ -48,11 +50,13 @@ export async function procesarComentario(
 
   // 2. Evitar duplicados: se reclama el comment_id antes de hacer nada (UNIQUE en BD).
   const reclamado = await repo.reclamarComentario({
+    cuenta_id: cuenta.id,
     comment_id: evento.commentId,
     media_id: evento.mediaId,
     ig_user_id: evento.autorId,
     username: evento.username,
     texto: evento.texto,
+    fecha_comentario: evento.fecha ? evento.fecha.toISOString() : null,
   });
   if (!reclamado) return { tipo: "duplicado" };
 
@@ -63,7 +67,7 @@ export async function procesarComentario(
   }
 
   // 4. Buscar regla.
-  const regla = buscarRegla(await repo.reglasActivas(), evento.texto, evento.mediaId);
+  const regla = buscarRegla(await repo.reglasActivas(cuenta.id), evento.texto, evento.mediaId);
   if (!regla) {
     await repo.marcarComentario(evento.commentId, "sin_coincidencia");
     return { tipo: "sin_coincidencia" };
@@ -98,7 +102,9 @@ export async function procesarComentario(
 
   // 7. Registrar resultado.
   await repo.registrarEnvio({
+    cuenta_id: cuenta.id,
     comment_id: evento.commentId,
+    media_id: evento.mediaId,
     regla_id: regla.id,
     ig_user_id: evento.autorId,
     username: evento.username,

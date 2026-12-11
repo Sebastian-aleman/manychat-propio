@@ -1,4 +1,4 @@
-import type { Regla } from "@/lib/db/tipos";
+import type { Cuenta, Regla } from "@/lib/db/tipos";
 
 export const MI_IG_ID = "17841400000000001";
 export const REEL_ID = "18000000000000001";
@@ -36,9 +36,27 @@ export function payloadComentarios(cambios = [cambioComentario()], time = Math.f
   };
 }
 
+/** Clave AES de prueba (32 bytes). */
+export const CLAVE_PRUEBA = Buffer.alloc(32, 7);
+
+export function cuenta(parcial: Partial<Cuenta> = {}): Cuenta {
+  return {
+    id: 1,
+    ig_user_id: MI_IG_ID,
+    nombre: "Mi cuenta",
+    token_cifrado: null,
+    token_expira: null,
+    token_actualizado_en: null,
+    n8n_webhook_url: "https://n8n.test/webhook/chat",
+    activa: true,
+    ...parcial,
+  };
+}
+
 export function regla(parcial: Partial<Regla> = {}): Regla {
   return {
     id: 1,
+    cuenta_id: 1,
     reel_id: null,
     palabra_clave: "guia",
     mensaje: "¡Hola {username}! Aquí tienes la guía: {link}",

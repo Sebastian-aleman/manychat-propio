@@ -1,6 +1,7 @@
 import { appSecret, verifyToken } from "@/lib/config";
 import { validarFirma } from "@/lib/firma";
 import { extraerComentarios, type PayloadWebhook } from "@/lib/instagram/webhook";
+import { obtenerContexto } from "@/lib/dependencias";
 import { procesarEventos } from "@/lib/procesar";
 import { enSegundoPlano } from "@/lib/segundo-plano";
 
@@ -38,7 +39,7 @@ export async function POST(req: Request): Promise<Response> {
 
   const eventos = extraerComentarios(payload);
   if (eventos.length > 0) {
-    enSegundoPlano(() => procesarEventos(eventos));
+    enSegundoPlano(async () => procesarEventos(eventos, obtenerContexto()));
   }
 
   return new Response("EVENT_RECEIVED", { status: 200 });

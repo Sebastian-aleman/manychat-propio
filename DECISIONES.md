@@ -50,3 +50,24 @@ Decisiones tomadas sin poder consultar. Se eligió siempre la opción más simpl
     App Secret general de la app de Meta (Configuración → Básica).
 22. **`IG_API_VERSION` sin valor por defecto en el código**: es obligatoria para no fijar en
     silencio una versión que Meta pueda retirar. El README usa `v24.0` solo como ejemplo.
+
+## Fase 2: varias cuentas, alertas, chatbot n8n y panel
+
+23. **Mover el token de `config_token`:** SQL no puede cifrar con la clave de la app, así que la
+    migración mueve el token (si lo había) a una cuenta **inactiva** `ig_user_id = 'MIGRAR'` con el
+    prefijo `plano:`, junto con las reglas/comentarios/envíos que no tenían cuenta, y borra
+    `config_token`. `npm run cuenta:alta` reclama esa cuenta: pone el `ig_user_id` real, cifra el
+    token y la activa. La app nunca acepta tokens `plano:` (la cuenta MIGRAR está inactiva).
+24. **Formato del token cifrado:** `v1:<iv>:<tag>:<datos>` en base64, AES-256-GCM con IV aleatorio
+    de 12 bytes. `ENCRYPTION_KEY` = 32 bytes en base64 o hex. Cambiar la clave invalida los tokens
+    guardados (hay que volver a correr `cuenta:alta`); no hay rotación de claves.
+25. **`comment_id` sigue siendo único global** (no por cuenta): los IDs de Meta son globales.
+26. **Se eliminan `IG_USER_ID` e `IG_ACCESS_TOKEN`** del entorno de la app: el ID y el token viven
+    en `cuentas`. `IG_ACCESS_TOKEN` solo lo usa el script de alta.
+27. **`token_expira` al dar de alta = hoy + 60 días** (estimación: el token que da el panel de
+    Meta no trae fecha de vencimiento). Se corrige con la primera renovación.
+28. **Eventos de cuentas desconocidas o inactivas** se ignoran con `console.warn` (log de Vercel);
+    no se guardan en la base.
+29. **Script de alta en `.mts` ejecutado con Node** (type stripping nativo de Node 22), sin
+    instalar `tsx`. Por eso `tsconfig` tiene `allowImportingTsExtensions` y `lib/cifrado.ts` solo
+    importa `node:crypto`. Node imprime un aviso `MODULE_TYPELESS_PACKAGE_JSON` inofensivo.

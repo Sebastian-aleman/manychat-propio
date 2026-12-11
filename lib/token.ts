@@ -1,27 +1,27 @@
-import type { Repositorio } from "@/lib/db/tipos";
+import { cifrar, descifrar } from "@/lib/cifrado";
+import type { Cuenta, Repositorio } from "@/lib/db/tipos";
 import type { ClienteInstagram } from "@/lib/instagram/tipos";
 
-/** Token vigente: el de config_token y, si no hay, el de IG_ACCESS_TOKEN. */
-export async function tokenVigente(repo: Repositorio, tokenEntorno?: string): Promise<string> {
-  const guardado = await repo.obtenerToken();
-  const token = guardado?.access_token ?? tokenEntorno;
-  if (!token) throw new Error("No hay access token: guarda uno en config_token o define IG_ACCESS_TOKEN");
-  return token;
+/** Token en claro de una cuenta (descifrado con ENCRYPTION_KEY). */
+export function tokenDeCuenta(cuenta: Cuenta, clave: Buffer): string {
+  if (!cuenta.token_cifrado) {
+    throw new Error(`La cuenta ${cuenta.nombre} no tiene token: regístralo con npm run cuenta:alta`);
+  }
+  return descifrar(cuenta.token_cifrado, clave);
 }
 
 /**
- * Renueva el token long-lived (60 días) y lo guarda en config_token.
+ * Renueva el token long-lived (60 días) de una cuenta y lo guarda cifrado.
  * Meta exige que el token tenga al menos 24 h y no esté vencido.
  */
-export async function renovarToken(
-  repo: Repositorio,
-  cliente: ClienteInstagram,
-  tokenEntorno?: string,
-  ahora: Date = new Date(),
+export async function renovarTokenCuenta(
+  cuenta: Cuenta,
+  deps: { repo: Repositorio; cliente: ClienteInstagram; clave: Buffer; ahora?: Date },
 ): Promise<{ expiraEn: Date | null }> {
-  const actual = await tokenVigente(repo, tokenEntorno);
-  const { accessToken, expiraEnSegundos } = await cliente.refrescarToken(actual);
+  const ahora = deps.ahora ?? new Date();
+  const actual = tokenDeCuenta(cuenta, deps.clave);
+  const { accessToken, expiraEnSegundos } = await deps.cliente.refrescarToken(actual);
   const expiraEn = expiraEnSegundos ? new Date(ahora.getTime() + expiraEnSegundos * 1000) : null;
-  await repo.guardarToken(accessToken, expiraEn);
+  await deps.repo.guardarTokenCuenta(cuenta.id, cifrar(accessToken, deps.clave), expiraEn);
   return { expiraEn };
 }

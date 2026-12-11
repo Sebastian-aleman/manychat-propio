@@ -7,7 +7,9 @@ import {
   APP_SECRET,
   MI_IG_ID,
   VERIFY_TOKEN,
+  CLAVE_PRUEBA,
   cambioComentario,
+  cuenta,
   payloadComentarios,
   regla,
 } from "./fixtures/payloads";
@@ -23,7 +25,7 @@ vi.mock("@/lib/segundo-plano", () => ({
 let repo: RepositorioMemoria;
 let cliente: ReturnType<typeof clienteMock>;
 vi.mock("@/lib/dependencias", () => ({
-  obtenerDependencias: () => ({ repo, cliente, igUserId: MI_IG_ID }),
+  obtenerContexto: () => ({ repo, crearCliente: () => cliente, clave: CLAVE_PRUEBA, ahora: () => new Date() }),
 }));
 
 const { GET, POST } = await import("@/app/api/webhook/instagram/route");
@@ -48,7 +50,7 @@ async function enviar(payload: unknown, firma?: string | null) {
 beforeEach(() => {
   vi.stubEnv("IG_APP_SECRET", APP_SECRET);
   vi.stubEnv("IG_VERIFY_TOKEN", VERIFY_TOKEN);
-  repo = new RepositorioMemoria([regla()]);
+  repo = new RepositorioMemoria({ cuentas: [cuenta()], reglas: [regla()] });
   cliente = clienteMock();
   tareas.length = 0;
 });

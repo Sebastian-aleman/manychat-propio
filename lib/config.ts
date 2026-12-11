@@ -2,35 +2,30 @@
  * Lectura de variables de entorno. Se leen en cada llamada (no al importar)
  * para que los tests puedan cambiarlas con vi.stubEnv.
  */
+import { leerClave } from "@/lib/cifrado";
 
-function opcional(nombre: string): string | undefined {
+export function opcional(nombre: string): string | undefined {
   const valor = process.env[nombre];
   return valor && valor.trim() !== "" ? valor.trim() : undefined;
 }
 
-function requerida(nombre: string): string {
+export function requerida(nombre: string): string {
   const valor = opcional(nombre);
   if (!valor) throw new Error(`Falta la variable de entorno ${nombre}`);
   return valor;
 }
 
 export interface ConfigInstagram {
-  /** ID de la cuenta profesional de Instagram (la propia). */
-  igUserId: string;
-  /** Versión de la Graph API, p. ej. "v24.0". */
+  /** Versión de la Graph API, p. ej. la vigente en la documentación de Meta. */
   apiVersion: string;
   /** Host base de la API. */
   apiBaseUrl: string;
-  /** Token de respaldo si no hay uno en config_token. */
-  accessToken?: string;
 }
 
 export function configInstagram(): ConfigInstagram {
   return {
-    igUserId: requerida("IG_USER_ID"),
     apiVersion: requerida("IG_API_VERSION"),
     apiBaseUrl: opcional("IG_API_BASE_URL") ?? "https://graph.instagram.com",
-    accessToken: opcional("IG_ACCESS_TOKEN"),
   };
 }
 
@@ -42,6 +37,11 @@ export function appSecret(): string | undefined {
 /** Token de verificación que se configura en el panel de webhooks de Meta. */
 export function verifyToken(): string | undefined {
   return opcional("IG_VERIFY_TOKEN");
+}
+
+/** Clave AES-256-GCM para cifrar los tokens de las cuentas. */
+export function claveCifrado(): Buffer {
+  return leerClave(opcional("ENCRYPTION_KEY"));
 }
 
 export function configSupabase(): { url: string; serviceRoleKey: string } {

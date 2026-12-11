@@ -1,29 +1,35 @@
-import { configInstagram, configSupabase } from "@/lib/config";
-import { crearRepositorioSupabase } from "@/lib/db/supabase";
-import type { Repositorio } from "@/lib/db/tipos";
+import { claveCifrado, configInstagram, configSupabase } from "@/lib/config";
+import { crearClienteSupabase, crearRepositorioSupabase } from "@/lib/db/supabase";
+import type { Cuenta, Repositorio } from "@/lib/db/tipos";
 import { crearClienteInstagram } from "@/lib/instagram/client";
 import type { ClienteInstagram } from "@/lib/instagram/tipos";
-import { tokenVigente } from "@/lib/token";
+import { tokenDeCuenta } from "@/lib/token";
 
-export interface Dependencias {
+/** Todo lo que necesitan el webhook y los crons. En tests se reemplaza por mocks. */
+export interface Contexto {
   repo: Repositorio;
-  cliente: ClienteInstagram;
-  igUserId: string;
-  tokenEntorno?: string;
+  /** Cliente de la API de Instagram autenticado con el token de esa cuenta. */
+  crearCliente: (cuenta: Cuenta) => ClienteInstagram;
+  clave: Buffer;
+  ahora: () => Date;
 }
 
-/** Construye las dependencias reales (Supabase + API de Instagram). Se mockea en tests. */
-export function obtenerDependencias(): Dependencias {
+/** Construye las dependencias reales (Supabase + API de Instagram). */
+export function obtenerContexto(): Contexto {
   const ig = configInstagram();
   const sb = configSupabase();
-  const repo = crearRepositorioSupabase(sb.url, sb.serviceRoleKey);
+  const clave = claveCifrado();
+  const repo = crearRepositorioSupabase(crearClienteSupabase(sb.url, sb.serviceRoleKey));
 
-  let tokenCache: Promise<string> | null = null;
-  const cliente = crearClienteInstagram({
-    apiBaseUrl: ig.apiBaseUrl,
-    apiVersion: ig.apiVersion,
-    obtenerToken: () => (tokenCache ??= tokenVigente(repo, ig.accessToken)),
-  });
-
-  return { repo, cliente, igUserId: ig.igUserId, tokenEntorno: ig.accessToken };
+  return {
+    repo,
+    clave,
+    ahora: () => new Date(),
+    crearCliente: (cuenta) =>
+      crearClienteInstagram({
+        apiBaseUrl: ig.apiBaseUrl,
+        apiVersion: ig.apiVersion,
+        obtenerToken: async () => tokenDeCuenta(cuenta, clave),
+      }),
+  };
 }

@@ -3,7 +3,9 @@ import { crearClienteInstagram } from "@/lib/instagram/client";
 import { ErrorApiInstagram } from "@/lib/instagram/tipos";
 import { configInstagram } from "@/lib/config";
 import { RepositorioMemoria } from "@/lib/db/memoria";
-import { renovarToken } from "@/lib/token";
+import { renovarTokenCuenta } from "@/lib/token";
+import { cifrar, descifrar } from "@/lib/cifrado";
+import { CLAVE_PRUEBA, cuenta } from "./fixtures/payloads";
 import { clienteMock } from "./fixtures/cliente-mock";
 
 function fetchFalso(status: number, cuerpo: unknown) {
@@ -74,7 +76,6 @@ describe("cliente de Instagram", () => {
   });
 
   it("la versión de la API sale de IG_API_VERSION", () => {
-    vi.stubEnv("IG_USER_ID", "178");
     vi.stubEnv("IG_API_VERSION", "v24.0");
     expect(configInstagram().apiVersion).toBe("v24.0");
     vi.stubEnv("IG_API_VERSION", "");
@@ -82,28 +83,25 @@ describe("cliente de Instagram", () => {
   });
 });
 
-describe("renovarToken", () => {
-  it("usa el token del entorno si no hay uno guardado y guarda el nuevo con su vencimiento", async () => {
-    const repo = new RepositorioMemoria();
-    const c = clienteMock();
+describe("renovarTokenCuenta", () => {
+  it("descifra el token, lo renueva y guarda el nuevo cifrado con su vencimiento", async () => {
+    const c = cuenta({ token_cifrado: cifrar("token-viejo", CLAVE_PRUEBA) });
+    const repo = new RepositorioMemoria({ cuentas: [c] });
+    const cli = clienteMock();
     const ahora = new Date("2026-12-11T00:00:00Z");
 
-    const { expiraEn } = await renovarToken(repo, c, "token-env", ahora);
+    const { expiraEn } = await renovarTokenCuenta(c, { repo, cliente: cli, clave: CLAVE_PRUEBA, ahora });
 
-    expect(c.refrescarToken).toHaveBeenCalledWith("token-env");
-    expect(repo.token?.access_token).toBe("token-nuevo");
+    expect(cli.refrescarToken).toHaveBeenCalledWith("token-viejo");
     expect(expiraEn?.toISOString()).toBe("2027-02-09T00:00:00.000Z"); // +60 días
+    expect(c.token_cifrado).not.toContain("token-nuevo");
+    expect(descifrar(c.token_cifrado!, CLAVE_PRUEBA)).toBe("token-nuevo");
   });
 
-  it("prefiere el token guardado en config_token", async () => {
-    const repo = new RepositorioMemoria();
-    await repo.guardarToken("token-bd", null);
-    const c = clienteMock();
-    await renovarToken(repo, c, "token-env");
-    expect(c.refrescarToken).toHaveBeenCalledWith("token-bd");
-  });
-
-  it("falla claro si no hay ningún token", async () => {
-    await expect(renovarToken(new RepositorioMemoria(), clienteMock())).rejects.toThrow(/No hay access token/);
+  it("falla claro si la cuenta no tiene token", async () => {
+    const c = cuenta();
+    await expect(
+      renovarTokenCuenta(c, { repo: new RepositorioMemoria({ cuentas: [c] }), cliente: clienteMock(), clave: CLAVE_PRUEBA }),
+    ).rejects.toThrow(/no tiene token/);
   });
 });
