@@ -38,3 +38,10 @@ Decisiones tomadas sin poder consultar. Se eligió siempre la opción más simpl
 15. **La respuesta pública solo se manda si el DM salió bien** (normalmente dice "te lo mandé por DM").
 16. **`{username}` se reemplaza sin `@`.** Si el webhook no trae username, queda vacío.
 17. **Respuestas a comentarios (`parent_id`) también se procesan**, igual que comentarios raíz.
+18. **Token por cabecera `Authorization: Bearer`** en `/messages` y `/replies` (cuerpo JSON). Solo
+    `refresh_access_token` lo manda como query param, como exige ese endpoint (que no lleva versión).
+19. **Renovación automática del token**: ruta `/api/cron/refrescar-token` + Vercel Cron semanal
+    (lunes 09:00 UTC) protegida con `CRON_SECRET`. Semanal cumple "≥24 h de antigüedad" y queda muy
+    lejos de los 60 días. No se agregó alerta si falla (solo log).
+20. **Timeout de 10 s** por llamada a Meta. Errores de red se reportan como `ErrorApiInstagram` con
+    status 0.
