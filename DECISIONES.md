@@ -223,3 +223,8 @@ puntos 3, 19, 21, 27 y 58.
     `sebas.pregunta` y revisar en el panel (Conversaciones) que el mensaje aparece como "manual" y
     el bot queda pausado. Si Meta no manda esos ecos por `messages`, la app no puede detectar la
     respuesta manual: el bot seguiría contestando y habría que pausarlo desde el panel.
+70. **README de Meta reescrito para Unified Login** (sección 2: caso de uso, rol de evaluador,
+    cuenta y token SUAT, webhook, interruptor por cuenta y primera prueba). Se quitó el
+    `curl .../me/subscribed_apps` (punto 58): la suscripción de cada cuenta se activa con el
+    interruptor del panel de Meta, como indicó el dueño. Los nombres de menús de Meta se escriben
+    de forma genérica porque no se pudieron verificar desde aquí.
