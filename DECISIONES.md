@@ -187,3 +187,12 @@ puntos 3, 19, 21, 27 y 58.
     (reemplaza `/me/media` del punto 55). El `ig_user_id` sale de la cuenta del panel. Como ya no
     se pide `media_product_type`, el panel no distingue un reel de un video: ambos dicen
     "Reel / video". La miniatura es `thumbnail_url` y, en imágenes y carruseles, `media_url`.
+66. **`cuenta:alta` exige `--ig-user-id`** (antes se sacaba de `GET /me`, que es de Instagram
+    Login y con un SUAT devolvería el usuario del sistema, no la cuenta de Instagram). Valida el
+    token con `GET /{ig_user_id}?fields=id,username` (token en `Authorization: Bearer`), exige que
+    el `id` devuelto sea el mismo, muestra el username y guarda `token_expira = null`. Si la
+    validación falla no escribe nada (solo lee la cuenta `MIGRAR`). La lógica está en
+    `lib/alta-cuenta.ts` (testeable); el script solo conecta Supabase y la consola.
+67. **Pistas de error en el alta** según el código de la Graph API: 190 (token inválido), 100 (ID
+    inexistente o sin acceso), 10/200 (permisos). Son códigos genéricos de la Graph API; la
+    explicación siempre incluye además el mensaje literal de Meta, por si la pista no aplica.

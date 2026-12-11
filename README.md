@@ -147,24 +147,28 @@ curl -X POST "https://graph.facebook.com/$IG_API_VERSION/$IG_ID/subscribed_apps?
 ## 3. Dar de alta tu cuenta
 
 Con `.env.local` completo (`SUPABASE_*`, `ENCRYPTION_KEY`, `IG_API_VERSION`) y el token del
-paso 2.4:
+usuario del sistema (paso 2):
 
 ```bash
-IG_ACCESS_TOKEN='EL_TOKEN' npm run cuenta:alta -- --n8n-url "https://TU-N8N/webhook/instagram-chat"
+IG_ACCESS_TOKEN='EL_TOKEN' npm run cuenta:alta -- --ig-user-id 17841442791281353 --n8n-url "https://TU-N8N/webhook/instagram-chat"
 ```
+
+(`17841442791281353` es el `ig_user_id` de `sebas.pregunta`, la cuenta del bot.)
 
 El script:
 
-- obtiene tu `ig_user_id` y username con `GET /me?fields=user_id,username` (o usa
-  `--ig-user-id` y `--nombre` si los pasas);
+- **valida el token** con `GET /{ig_user_id}?fields=id,username` y muestra el username. Si Meta
+  responde con error (token inválido, ID sin acceso, permisos que faltan), explica qué revisar y
+  **no guarda nada**;
 - **cifra el token** con `ENCRYPTION_KEY` (AES-256-GCM) y lo guarda en `cuentas` con
-  vencimiento estimado a 60 días;
+  `token_expira = null` (el token del usuario del sistema no caduca);
+- usa el username como nombre si no pasas `--nombre`;
 - si ya existía la cuenta, la actualiza (sirve para cambiar el token o la URL de n8n);
 - si la migración creó la cuenta temporal `MIGRAR` (había token en `config_token` o datos sin
   cuenta), la reclama: le pone tu ID real, cifra el token movido y la activa.
 
-Opciones: `--nombre "Mi cuenta"`, `--ig-user-id 1784...`, `--n8n-url https://...`, `--inactiva`.
-Para una cuenta de cliente, repite el comando con su token.
+Opciones: `--ig-user-id 1784...` (obligatorio), `--nombre "Mi cuenta"`, `--n8n-url https://...`,
+`--inactiva`. Para una cuenta de cliente, repite el comando con su ID y su token.
 
 Luego crea tus reglas desde el panel (`/panel/reglas`).
 
