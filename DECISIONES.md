@@ -140,3 +140,9 @@ Decisiones tomadas sin poder consultar. Se eligió siempre la opción más simpl
     también puede aplicar a un post). Hay un campo para pegar el ID a mano si no aparece.
 56. **Miniaturas con `<img>`** en vez de `next/image`: vienen del CDN de Instagram con URLs que
     caducan y no vale la pena configurar `remotePatterns`.
+57. **Sin versión fija de la API en la documentación** (reemplaza la nota del punto 22 sobre
+    `v24.0`): el README y `.env.example` dicen revisar la versión vigente en el changelog de la
+    Graph API al configurar, y los comandos de ejemplo usan `$IG_API_VERSION`.
+58. **Suscripción de la cuenta con `POST /me/subscribed_apps?subscribed_fields=comments,messages`**.
+    Los ecos llegan en `messages` con `is_echo`; el README avisa que, si la app de Meta muestra un
+    campo aparte para ecos, hay que suscribirlo también (no se pudo verificar sin cuenta real).

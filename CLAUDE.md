@@ -2,68 +2,91 @@
 
 ## Qué es
 
-MVP de un "ManyChat propio": cuando alguien comenta una **palabra clave** en un reel de
-Instagram, se le manda un **DM** usando la API oficial de Meta (**Private Replies**), y
-opcionalmente se responde el comentario en público.
+Reemplazo propio de ManyChat para Instagram, con la API oficial de Meta:
+
+1. **Comment to DM:** palabra clave en un comentario de reel → DM (**Private Reply**) y respuesta
+   pública opcional.
+2. **Chatbot por DM:** mensaje entrante → flujo de **n8n** (por cuenta) → la app envía la respuesta.
+   Si el dueño contesta a mano desde Instagram, el bot se pausa en esa conversación.
+
+**Multi-cuenta desde el diseño:** cada evento se rutea por `entry.id` a una fila de `cuentas`
+(token cifrado, URL de n8n). Hoy hay una cuenta; después habrá cuentas de clientes.
 
 ## Stack
 
-- **Next.js** (App Router, TypeScript) desplegado en **Vercel**.
-- **Supabase** (Postgres) como base de datos. Migraciones en `supabase/migrations/`.
-- **Vitest** para tests (`npm test`). Todo se prueba con mocks: no hay tokens reales.
-- API: **Instagram API with Instagram Login** (`https://graph.instagram.com/{version}`).
-  La versión se configura con `IG_API_VERSION`.
+- **Next.js 16** (App Router, TypeScript) desplegado en **Vercel**. `proxy.ts` (antes "middleware").
+- **Supabase** (Postgres + Auth). Migraciones en `supabase/migrations/` (aplicar en orden).
+- **Tailwind CSS 4** para el panel. **Vitest** para tests (`npm test`).
+- API: **Instagram API with Instagram Login** (`https://graph.instagram.com/{IG_API_VERSION}`).
+  No fijar una versión en el código ni en la documentación: se configura con `IG_API_VERSION`.
+- Todo se prueba con mocks: no hay tokens reales.
 
 ## Estructura
 
 ```
-app/api/webhook/instagram/route.ts   Webhook (GET verificación, POST eventos)
-app/api/cron/refrescar-token/route.ts Renovación del token long-lived (cron)
-lib/instagram/client.ts              Cliente aislado de la API de Instagram (único sitio que hace fetch a Meta)
-lib/firma.ts                         Validación de X-Hub-Signature-256
-lib/motor/                           Motor de reglas (normalizar, coincidir, plantilla, procesar)
-lib/db/                              Repositorio (interfaz + implementación Supabase)
-lib/config.ts                        Lectura de variables de entorno
-supabase/migrations/                 SQL de las tablas (nombres en español)
-tests/                               Tests con payloads de ejemplo
+app/api/webhook/instagram/route.ts     Webhook (GET verificación, POST comments + messages)
+app/api/cron/refrescar-token/          Cron diario: renueva tokens, alerta < 10 días
+app/api/cron/revisar-pendientes/       Cron 15 min: reprocesa comentarios atorados
+app/login, app/auth/                   Magic link (solo ADMIN_EMAIL)
+app/panel/                             Panel: reglas, envíos, conversaciones, cuentas
+proxy.ts                               Refresca la sesión de Supabase en /panel
+lib/procesar.ts                        Ruteo de eventos por cuenta (entry.id)
+lib/motor/                             Comment to DM (normalizar, reglas, plantilla, procesar)
+lib/chatbot/procesar-mensaje.ts        Chatbot: ecos, pausa, n8n, ventana 24 h
+lib/n8n.ts                             Cliente de n8n (timeout 25 s)
+lib/alertas.ts                         POST a ALERTA_WEBHOOK_URL
+lib/tareas/                            Lógica de los crons
+lib/instagram/client.ts                Único módulo que hace fetch a Meta (interfaz ClienteInstagram)
+lib/cifrado.ts                         AES-256-GCM para tokens (ENCRYPTION_KEY)
+lib/db/                                Repositorio (interfaz, Supabase, memoria) + consultas del panel
+lib/dependencias.ts                    Contexto real (repo, clientes, alertas, n8n, reloj)
+lib/auth.ts                            requerirAdmin() / esAdmin()
+scripts/alta-cuenta.mts                npm run cuenta:alta (registra cuenta y token cifrado)
+tests/                                 Tests con payloads de ejemplo y fixtures
 ```
 
 ## Reglas de Meta (obligatorias, no romperlas)
 
-1. **Solo 1 private reply por comentario.** Se garantiza con `comentarios_procesados.comment_id`
-   UNIQUE: se "reclama" el comentario insertándolo antes de enviar; si ya existe, no se envía nada.
-2. **Máximo 7 días** después del comentario para mandar la private reply. Si el evento es más
-   viejo, se descarta (resultado `expirado`).
-3. **Seguimiento solo si la persona responde**, y **dentro de 24 h** desde su último mensaje
-   (ventana de mensajería estándar). Nunca mandar un segundo mensaje por iniciativa propia.
-   (El seguimiento aún no está implementado; ver README → "Lo que falta".)
+1. **Solo 1 private reply por comentario.** `comentarios_procesados.comment_id` UNIQUE: se
+   "reclama" el comentario insertándolo antes de enviar; si ya existe, no se envía nada. El cron de
+   pendientes nunca reenvía si ya hay un envío `enviado` para ese `comment_id`.
+2. **Máximo 7 días** después del comentario para la private reply (si no, `expirado`/`error`).
+3. **Mensajes por DM solo como respuesta a la persona y dentro de 24 h** desde su último mensaje
+   (`conversaciones.ultimo_mensaje_usuario`, se re-chequea justo antes de enviar). Nunca mandar
+   mensajes por iniciativa propia.
 4. **Token long-lived dura 60 días.** Se renueva con
    `GET https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=...`
-   (el token debe tener al menos 24 h de antigüedad y no estar vencido). Se guarda en `config_token`.
+   (≥ 24 h de antigüedad y no vencido). Se guarda cifrado en `cuentas.token_cifrado`.
 
 ## Endpoints de Meta que usamos
 
 - Private reply: `POST /{IG_ID}/messages` con `{"recipient":{"comment_id":"..."},"message":{"text":"..."}}`
-- Respuesta pública: `POST /{comment_id}/replies` con `message=...`
-- Renovar token: `GET /refresh_access_token?grant_type=ig_refresh_token`
+- Mensaje del chatbot: `POST /{IG_ID}/messages` con `{"recipient":{"id":"<IGSID>"},"message":{"text":"..."}}`
+- Respuesta pública: `POST /{comment_id}/replies` con `message`
+- Reels del panel: `GET /me/media`
+- Renovar token: `GET /refresh_access_token?grant_type=ig_refresh_token` (sin versión)
 
 ## Convenciones
 
-- Código, tablas y columnas en **español** (salvo nombres que vienen de Meta: `comment_id`, `reel_id`, etc.).
-- Toda llamada a Meta pasa por `lib/instagram/client.ts` (interfaz `ClienteInstagram`) para poder mockearla.
-- El motor recibe sus dependencias (repo, cliente, config, reloj) por parámetro: nada de singletons
-  dentro del motor.
-- **Los errores de la API nunca tumban el webhook**: se capturan, se registran en `envios_dm` y el
-  webhook responde 200 igual.
-- El webhook responde 200 rápido y procesa en segundo plano con `after()` de `next/server`
-  (envuelto en `lib/segundo-plano.ts`).
+- Código, tablas y columnas en **español** (salvo nombres que vienen de Meta: `comment_id`, `mid`…).
+- Toda llamada a Meta pasa por `lib/instagram/client.ts`; a n8n por `lib/n8n.ts`; las alertas por
+  `lib/alertas.ts`. Todo inyectable para mockear.
+- Motor y chatbot reciben sus dependencias por parámetro (`Contexto` / `Dependencias*`), nada de
+  singletons. Los tests usan `tests/fixtures/contexto.ts`.
+- **Los errores (Meta, n8n, BD) nunca tumban el webhook**: se capturan, se registran
+  (`envios_dm` / `mensajes`), se alerta cuando aplica y el webhook responde 200 igual.
+- El webhook responde 200 rápido y procesa en segundo plano con `after()` (`lib/segundo-plano.ts`).
+- **Tokens:** siempre cifrados; nunca en texto plano en la base ni enviados al navegador.
+- **Panel:** cada página y cada Server Action llama a `requerirAdmin()` antes de tocar datos.
+  Los datos se leen con la service role (las tablas tienen RLS sin políticas).
 - No inventar credenciales. Variables de entorno documentadas en `.env.example`.
-- Decisiones tomadas sin consultar: anotarlas en `DECISIONES.md`.
+- Decisiones tomadas sin consultar: anotarlas en `DECISIONES.md` siguiendo la numeración.
 
 ## Comandos
 
 ```bash
-npm test          # tests (Vitest)
-npm run typecheck # tsc --noEmit
-npm run dev       # servidor local
+npm test             # tests (Vitest)
+npm run typecheck    # tsc --noEmit
+npm run dev          # servidor local
+npm run cuenta:alta  # registrar/actualizar una cuenta (ver README)
 ```
