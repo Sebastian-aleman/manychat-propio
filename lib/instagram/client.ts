@@ -13,6 +13,9 @@ export interface OpcionesCliente {
   timeoutMs?: number;
 }
 
+/** Campos que pide la lista de reels del panel. */
+export const CAMPOS_MEDIA = "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp";
+
 interface ErrorGraph {
   error?: { message?: string; code?: number; error_subcode?: number; fbtrace_id?: string };
 }
@@ -88,12 +91,9 @@ export function crearClienteInstagram(opciones: OpcionesCliente): ClienteInstagr
       return { id: r?.id ?? null };
     },
 
-    async listarMedia(limite = 50) {
-      const url = new URL(urlVersionada("me/media"));
-      url.searchParams.set(
-        "fields",
-        "id,caption,media_type,media_product_type,thumbnail_url,media_url,permalink,timestamp",
-      );
+    async listarMedia({ igUserId, limite = 50 }) {
+      const url = new URL(urlVersionada(`${encodeURIComponent(igUserId)}/media`));
+      url.searchParams.set("fields", CAMPOS_MEDIA);
       url.searchParams.set("limit", String(limite));
       const token = await opciones.obtenerToken();
       const r = await pedir<{ data?: Array<Record<string, string | undefined>> }>(url.toString(), {
@@ -105,7 +105,8 @@ export function crearClienteInstagram(opciones: OpcionesCliente): ClienteInstagr
           id: String(m.id),
           caption: m.caption ?? null,
           media_type: m.media_type ?? null,
-          media_product_type: m.media_product_type ?? null,
+          media_url: m.media_url ?? null,
+          thumbnail_url: m.thumbnail_url ?? null,
           miniatura: m.thumbnail_url ?? (m.media_type === "IMAGE" || m.media_type === "CAROUSEL_ALBUM" ? m.media_url ?? null : null),
           permalink: m.permalink ?? null,
           timestamp: m.timestamp ?? null,
@@ -113,4 +114,12 @@ export function crearClienteInstagram(opciones: OpcionesCliente): ClienteInstagr
       );
     },
   };
+}
+
+/** Etiqueta para el panel. Sin media_product_type no se distingue un reel de un video: ambos son VIDEO. */
+export function tipoMedia(mediaType: string | null): string {
+  if (mediaType === "VIDEO") return "Reel / video";
+  if (mediaType === "CAROUSEL_ALBUM") return "Carrusel";
+  if (mediaType === "IMAGE") return "Imagen";
+  return "Publicación";
 }

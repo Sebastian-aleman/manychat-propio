@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { crearClienteInstagram } from "@/lib/instagram/client";
+import { crearClienteInstagram, tipoMedia } from "@/lib/instagram/client";
 import { ErrorApiInstagram } from "@/lib/instagram/tipos";
 import { configInstagram } from "@/lib/config";
 
@@ -57,6 +57,54 @@ describe("cliente de Instagram", () => {
     await expect(cliente(f).responderComentario({ commentId: "c", texto: "x" })).rejects.toMatchObject({
       status: 0,
     });
+  });
+
+  it("lista de reels: GET /{ig_user_id}/media con los campos del panel y el token en la cabecera", async () => {
+    const f = fetchFalso(200, {
+      data: [
+        { id: "r1", caption: "Reel", media_type: "VIDEO", media_url: "https://cdn.test/v.mp4", thumbnail_url: "https://cdn.test/t.jpg", permalink: "https://instagram.com/reel/r1", timestamp: "2026-12-10T10:00:00+0000" },
+        { id: "p1", media_type: "IMAGE", media_url: "https://cdn.test/i.jpg" },
+        { id: "c1", media_type: "CAROUSEL_ALBUM", media_url: "https://cdn.test/c.jpg" },
+        { id: "v2", media_type: "VIDEO", media_url: "https://cdn.test/v2.mp4" },
+      ],
+    });
+    const media = await cliente(f).listarMedia({ igUserId: "17841442791281353", limite: 25 });
+
+    const [u, init] = f.mock.calls[0];
+    const url = new URL(u as string);
+    expect(url.origin + url.pathname).toBe("https://graph.facebook.com/v24.0/17841442791281353/media");
+    expect(url.pathname).not.toContain("/me/");
+    expect(url.searchParams.get("fields")).toBe("id,caption,media_type,media_url,thumbnail_url,permalink,timestamp");
+    expect(url.searchParams.get("limit")).toBe("25");
+    expect(url.searchParams.has("access_token")).toBe(false);
+    expect(init?.method).toBe("GET");
+    expect((init?.headers as Record<string, string>).authorization).toBe("Bearer TOKEN-PRUEBA");
+
+    expect(media[0]).toEqual({
+      id: "r1",
+      caption: "Reel",
+      media_type: "VIDEO",
+      media_url: "https://cdn.test/v.mp4",
+      thumbnail_url: "https://cdn.test/t.jpg",
+      miniatura: "https://cdn.test/t.jpg",
+      permalink: "https://instagram.com/reel/r1",
+      timestamp: "2026-12-10T10:00:00+0000",
+    });
+    expect(media.map((m) => m.miniatura)).toEqual(["https://cdn.test/t.jpg", "https://cdn.test/i.jpg", "https://cdn.test/c.jpg", null]);
+    expect(media[1]).toMatchObject({ caption: null, permalink: null, timestamp: null, thumbnail_url: null });
+  });
+
+  it("lista de reels: límite 50 por defecto, respuesta vacía y error de Meta", async () => {
+    const vacia = fetchFalso(200, {});
+    expect(await cliente(vacia).listarMedia({ igUserId: "178" })).toEqual([]);
+    expect(new URL(vacia.mock.calls[0][0] as string).searchParams.get("limit")).toBe("50");
+
+    const error = fetchFalso(400, { error: { message: "Unsupported get request", code: 100 } });
+    await expect(cliente(error).listarMedia({ igUserId: "178" })).rejects.toMatchObject({ status: 400, codigo: 100 });
+  });
+
+  it("etiqueta del tipo de publicación", () => {
+    expect(["VIDEO", "IMAGE", "CAROUSEL_ALBUM", null].map(tipoMedia)).toEqual(["Reel / video", "Imagen", "Carrusel", "Publicación"]);
   });
 
   it("el host por defecto es graph.facebook.com (Unified Login) y se puede cambiar con IG_API_BASE_URL", () => {

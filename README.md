@@ -282,7 +282,7 @@ curl -H "Authorization: Bearer $CRON_SECRET" https://TU-DOMINIO/api/cron/revisar
 ábrelo en el mismo navegador).
 
 - **Reglas:** crear, editar, activar y apagar. El reel se elige de la lista de tus
-  publicaciones (`GET /me/media`, con miniatura y caption) o la regla queda global.
+  publicaciones (`GET /{ig_user_id}/media`, con miniatura y caption) o la regla queda global.
 - **Envíos:** log de DMs por comentario, filtrable por reel y estado.
 - **Conversaciones:** último mensaje, estado del bot, botón para pausar/reactivar e historial.
 - **Cuentas:** estado del token, vencimiento y URL de n8n (solo lectura; se cambian con

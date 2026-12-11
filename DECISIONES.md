@@ -182,3 +182,8 @@ puntos 3, 19, 21, 27 y 58.
     con todos los tokens SUAT, no haría nada. La ruta `/api/cron/refrescar-token` se queda por si
     algún día hay un token con fecha (se puede llamar desde n8n igual que `revisar-pendientes`).
     El proyecto ya no usa Vercel Cron.
+65. **Lista de reels: `GET /{ig_user_id}/media`** con
+    `fields=id,caption,media_type,media_url,thumbnail_url,permalink,timestamp` y `limit=50`
+    (reemplaza `/me/media` del punto 55). El `ig_user_id` sale de la cuenta del panel. Como ya no
+    se pide `media_product_type`, el panel no distingue un reel de un video: ambos dicen
+    "Reel / video". La miniatura es `thumbnail_url` y, en imágenes y carruseles, `media_url`.

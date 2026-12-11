@@ -24,7 +24,7 @@ export async function contextoPanel(): Promise<{ db: ReturnType<typeof dbPanel>;
   return { db, cuentas, actual };
 }
 
-/** Reels/publicaciones de la cuenta vía GET /me/media. Nunca lanza: devuelve el error para mostrarlo. */
+/** Reels/publicaciones de la cuenta vía GET /{ig_user_id}/media. Nunca lanza: devuelve el error para mostrarlo. */
 export async function mediaDeCuenta(cuentaId: number): Promise<{ media: Media[]; error: string | null }> {
   try {
     const repo = crearRepositorioSupabase(dbPanel());
@@ -37,7 +37,7 @@ export async function mediaDeCuenta(cuentaId: number): Promise<{ media: Media[];
       apiVersion: ig.apiVersion,
       obtenerToken: async () => tokenDeCuenta(cuenta, clave),
     });
-    return { media: await cliente.listarMedia(50), error: null };
+    return { media: await cliente.listarMedia({ igUserId: cuenta.ig_user_id, limite: 50 }), error: null };
   } catch (error) {
     return { media: [], error: describirError(error) };
   }
