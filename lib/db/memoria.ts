@@ -73,4 +73,29 @@ export class RepositorioMemoria implements Repositorio {
   async registrarEnvio(envio: NuevoEnvio) {
     this.envios.push(envio);
   }
+
+  // --- cron de pendientes ---
+  async comentariosPendientes(antesDe: Date) {
+    return [...this.comentarios.values()]
+      .filter((c) => c.resultado === "pendiente" && c.actualizado_en < antesDe)
+      .map((c) => ({
+        ...c,
+        creado_en: c.creado_en.toISOString(),
+        actualizado_en: c.actualizado_en.toISOString(),
+      }));
+  }
+
+  async reclamarPendiente(commentId: string, antesDe: Date, intentosVistos: number) {
+    const c = this.comentarios.get(commentId);
+    if (!c || c.resultado !== "pendiente" || c.intentos !== intentosVistos || !(c.actualizado_en < antesDe)) {
+      return false;
+    }
+    c.intentos += 1;
+    c.actualizado_en = this.reloj();
+    return true;
+  }
+
+  async existeEnvioExitoso(commentId: string) {
+    return this.envios.some((e) => e.comment_id === commentId && e.estado === "enviado");
+  }
 }

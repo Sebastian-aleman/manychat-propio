@@ -80,3 +80,17 @@ Decisiones tomadas sin poder consultar. Se eligió siempre la opción más simpl
     mientras le queden < 10 días. Mientras falle la renovación llega una alerta por día.
 32. **`envio_fallido` solo para DMs** (private reply y respuestas del chatbot). Un fallo de la
     respuesta pública al comentario queda registrado en `envios_dm` pero no alerta.
+33. **Pendiente con envío exitoso ya registrado → se marca `enviado`, no `error`.** El pedido decía
+    marcar como error lo que no se reprocesa; para este caso se eligió `enviado` porque el DM sí
+    salió y marcarlo error mostraría un fallo falso en el panel. Igual se incluye en la alerta.
+    Los que pasaron los 7 días, agotaron intentos o cuya cuenta está inactiva sí se marcan `error`.
+34. **Máximo 3 reprocesos por comentario** (`comentarios_procesados.intentos`). Un pendiente se
+    reclama con un UPDATE condicionado (`resultado = 'pendiente'`, mismos `intentos`,
+    `actualizado_en` viejo) para que dos corridas del cron nunca lo procesen a la vez.
+35. **Riesgo residual de doble envío:** si la función murió *después* de que Meta aceptó el DM pero
+    *antes* de guardar el envío, no hay forma de saberlo; el reproceso lo intentaría otra vez. Meta
+    solo permite una private reply por comentario, así que en la práctica la rechaza y queda `error`.
+36. **Una alerta `comentarios_pendientes` por cuenta y corrida** con el resumen (no una por
+    comentario). Hasta 200 pendientes por corrida.
+37. **Cron cada 15 min requiere plan Pro de Vercel** (Hobby solo permite crons diarios). Se dejó
+    como se pidió en `vercel.json`.

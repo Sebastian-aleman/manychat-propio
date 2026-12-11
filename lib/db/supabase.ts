@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import type { Cuenta, NuevoComentario, NuevoEnvio, Regla, Repositorio, ResultadoComentario } from "./tipos";
+import type { ComentarioPendiente, Cuenta, NuevoComentario, NuevoEnvio, Regla, Repositorio, ResultadoComentario } from "./tipos";
 
 const VIOLACION_UNIQUE = "23505";
 const COLUMNAS_CUENTA =
@@ -75,6 +75,42 @@ export function crearRepositorioSupabase(db: SupabaseClient): Repositorio {
     async registrarEnvio(envio: NuevoEnvio) {
       const { error } = await db.from("envios_dm").insert(envio);
       if (error) fallar("registrarEnvio", error);
+    },
+
+    // --- cron de pendientes ---
+    async comentariosPendientes(antesDe) {
+      const { data, error } = await db
+        .from("comentarios_procesados")
+        .select("cuenta_id, comment_id, media_id, ig_user_id, username, texto, fecha_comentario, intentos, creado_en, actualizado_en")
+        .eq("resultado", "pendiente")
+        .lt("actualizado_en", antesDe.toISOString())
+        .order("creado_en", { ascending: true })
+        .limit(200);
+      if (error) fallar("comentariosPendientes", error);
+      return (data ?? []) as ComentarioPendiente[];
+    },
+
+    async reclamarPendiente(commentId, antesDe, intentosVistos) {
+      const { data, error } = await db
+        .from("comentarios_procesados")
+        .update({ intentos: intentosVistos + 1 })
+        .eq("comment_id", commentId)
+        .eq("resultado", "pendiente")
+        .eq("intentos", intentosVistos)
+        .lt("actualizado_en", antesDe.toISOString())
+        .select("comment_id");
+      if (error) fallar("reclamarPendiente", error);
+      return (data ?? []).length === 1;
+    },
+
+    async existeEnvioExitoso(commentId) {
+      const { count, error } = await db
+        .from("envios_dm")
+        .select("id", { count: "exact", head: true })
+        .eq("comment_id", commentId)
+        .eq("estado", "enviado");
+      if (error) fallar("existeEnvioExitoso", error);
+      return (count ?? 0) > 0;
     },
   };
 }

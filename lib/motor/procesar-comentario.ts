@@ -41,9 +41,8 @@ export async function procesarComentario(
   evento: EventoComentario,
   deps: DependenciasMotor,
 ): Promise<ResultadoProceso> {
-  const { repo, cliente, cuenta } = deps;
+  const { repo, cuenta } = deps;
   const igUserId = cuenta.ig_user_id;
-  const ahora = deps.ahora?.() ?? new Date();
 
   // 1. Ignorar comentarios de mi propia cuenta (incluye mis respuestas públicas).
   if (evento.autorId && (evento.autorId === igUserId || evento.autorId === evento.cuentaId)) {
@@ -61,6 +60,21 @@ export async function procesarComentario(
     fecha_comentario: evento.fecha ? evento.fecha.toISOString() : null,
   });
   if (!reclamado) return { tipo: "duplicado" };
+
+  return ejecutarComentario(evento, deps);
+}
+
+/**
+ * Todo lo que va después de reclamar el comment_id: 7 días, regla, DM, respuesta pública, log.
+ * Lo usa también el cron de pendientes, que reclama por su cuenta (ver reclamarPendiente).
+ */
+export async function ejecutarComentario(
+  evento: EventoComentario,
+  deps: DependenciasMotor,
+): Promise<ResultadoProceso> {
+  const { repo, cliente, cuenta } = deps;
+  const igUserId = cuenta.ig_user_id;
+  const ahora = deps.ahora?.() ?? new Date();
 
   // 3. Máximo 7 días desde el comentario.
   if (evento.fecha && ahora.getTime() - evento.fecha.getTime() > VENTANA_PRIVATE_REPLY_MS) {

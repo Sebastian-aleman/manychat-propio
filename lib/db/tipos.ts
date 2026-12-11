@@ -48,6 +48,12 @@ export interface NuevoEnvio {
   respuesta_publica_error: string | null;
 }
 
+export interface ComentarioPendiente extends NuevoComentario {
+  intentos: number;
+  creado_en: string;
+  actualizado_en: string;
+}
+
 /** Acceso a datos. Implementación real en ./supabase.ts; en tests, ./memoria.ts. */
 export interface Repositorio {
   // --- cuentas ---
@@ -65,4 +71,14 @@ export interface Repositorio {
   reclamarComentario(comentario: NuevoComentario): Promise<boolean>;
   marcarComentario(commentId: string, resultado: ResultadoComentario, reglaId?: number | null): Promise<void>;
   registrarEnvio(envio: NuevoEnvio): Promise<void>;
+
+  // --- cron de pendientes ---
+  /** Comentarios en "pendiente" cuya última actualización es anterior a `antesDe`. */
+  comentariosPendientes(antesDe: Date): Promise<ComentarioPendiente[]>;
+  /**
+   * Reclama un pendiente para reprocesarlo (sube `intentos` y `actualizado_en`) solo si sigue
+   * pendiente, viejo y con los mismos `intentos`. Devuelve false si otro proceso lo tomó antes.
+   */
+  reclamarPendiente(commentId: string, antesDe: Date, intentosVistos: number): Promise<boolean>;
+  existeEnvioExitoso(commentId: string): Promise<boolean>;
 }
