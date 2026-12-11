@@ -47,7 +47,8 @@ lib/cifrado.ts                         AES-256-GCM para tokens (ENCRYPTION_KEY)
 lib/db/                                Repositorio (interfaz, Supabase, memoria) + consultas del panel
 lib/dependencias.ts                    Contexto real (repo, clientes, alertas, n8n, reloj)
 lib/auth.ts                            requerirAdmin() / esAdmin()
-scripts/alta-cuenta.mts                npm run cuenta:alta (registra cuenta y token cifrado)
+lib/alta-cuenta.ts                     Lógica del alta: valida el token con GET /{IG_ID}?fields=id,username
+scripts/alta-cuenta.mts                npm run cuenta:alta (registra cuenta y token cifrado, sin caducidad)
 tests/                                 Tests con payloads de ejemplo y fixtures
 ```
 
