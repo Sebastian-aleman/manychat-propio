@@ -1,3 +1,4 @@
+import { sinAlertas, type Alertador } from "@/lib/alertas";
 import type { Cuenta, Repositorio } from "@/lib/db/tipos";
 import type { EventoComentario } from "@/lib/instagram/webhook";
 import { ErrorApiInstagram, type ClienteInstagram } from "@/lib/instagram/tipos";
@@ -13,6 +14,7 @@ export interface DependenciasMotor {
   cliente: ClienteInstagram;
   /** Cuenta que recibió el comentario. */
   cuenta: Cuenta;
+  alertar?: Alertador;
   ahora?: () => Date;
 }
 
@@ -117,6 +119,14 @@ export async function procesarComentario(
     respuesta_publica_error: errorPublica,
   });
   await repo.marcarComentario(evento.commentId, errorDm ? "error" : "enviado", regla.id);
+
+  if (errorDm) {
+    await (deps.alertar ?? sinAlertas)({
+      tipo: "envio_fallido",
+      cuenta: cuenta.nombre,
+      mensaje: `No se pudo mandar el DM del comentario ${evento.commentId} (@${evento.username ?? "?"}): ${errorDm}`,
+    });
+  }
 
   if (errorDm) return { tipo: "error", reglaId: regla.id, error: errorDm };
   return { tipo: "enviado", reglaId: regla.id, mensaje, respuestaPublica: estadoPublica };

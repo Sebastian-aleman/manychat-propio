@@ -54,3 +54,8 @@ export function configSupabase(): { url: string; serviceRoleKey: string } {
 export function cronSecret(): string | undefined {
   return opcional("CRON_SECRET");
 }
+
+/** Webhook (p. ej. de n8n) que recibe las alertas. Opcional. */
+export function alertaWebhookUrl(): string | undefined {
+  return opcional("ALERTA_WEBHOOK_URL");
+}

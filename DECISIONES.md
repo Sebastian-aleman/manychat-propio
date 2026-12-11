@@ -71,3 +71,12 @@ Decisiones tomadas sin poder consultar. Se eligió siempre la opción más simpl
 29. **Script de alta en `.mts` ejecutado con Node** (type stripping nativo de Node 22), sin
     instalar `tsx`. Por eso `tsconfig` tiene `allowImportingTsExtensions` y `lib/cifrado.ts` solo
     importa `node:crypto`. Node imprime un aviso `MODULE_TYPELESS_PACKAGE_JSON` inofensivo.
+30. **Formato de alerta:** `{tipo, cuenta, mensaje, fecha}` donde `cuenta` es el **nombre** de la
+    cuenta (string) o `null`, y `fecha` es ISO 8601. Tipos: `token_renovacion_fallida`,
+    `token_por_vencer`, `comentarios_pendientes`, `envio_fallido`, `n8n_fallo`. Sin reintentos ni
+    deduplicación: si el POST falla, queda solo el log.
+31. **Cron de token pasa de semanal a diario** (09:00 UTC) para poder avisar a tiempo; solo renueva
+    si el token tiene ≥ 7 días (así nunca choca con el mínimo de 24 h de Meta) y alerta cada día
+    mientras le queden < 10 días. Mientras falle la renovación llega una alerta por día.
+32. **`envio_fallido` solo para DMs** (private reply y respuestas del chatbot). Un fallo de la
+    respuesta pública al comentario queda registrado en `envios_dm` pero no alerta.

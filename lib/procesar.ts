@@ -33,7 +33,7 @@ export async function procesarEventos(comentarios: EventoComentario[], ctx: Cont
         continue;
       }
       const cliente = ctx.crearCliente(cuenta);
-      await procesarComentarios(eventos, { repo: ctx.repo, cliente, cuenta, ahora: ctx.ahora });
+      await procesarComentarios(eventos, { repo: ctx.repo, cliente, cuenta, alertar: ctx.alertar, ahora: ctx.ahora });
     } catch (error) {
       console.error(`[ruteo] fallo procesando eventos de ${igId}`, describirError(error));
     }

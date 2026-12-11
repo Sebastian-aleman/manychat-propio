@@ -1,4 +1,5 @@
-import { claveCifrado, configInstagram, configSupabase } from "@/lib/config";
+import { crearAlertador, type Alertador } from "@/lib/alertas";
+import { alertaWebhookUrl, claveCifrado, configInstagram, configSupabase } from "@/lib/config";
 import { crearClienteSupabase, crearRepositorioSupabase } from "@/lib/db/supabase";
 import type { Cuenta, Repositorio } from "@/lib/db/tipos";
 import { crearClienteInstagram } from "@/lib/instagram/client";
@@ -11,6 +12,7 @@ export interface Contexto {
   /** Cliente de la API de Instagram autenticado con el token de esa cuenta. */
   crearCliente: (cuenta: Cuenta) => ClienteInstagram;
   clave: Buffer;
+  alertar: Alertador;
   ahora: () => Date;
 }
 
@@ -24,6 +26,7 @@ export function obtenerContexto(): Contexto {
   return {
     repo,
     clave,
+    alertar: crearAlertador({ url: alertaWebhookUrl() }),
     ahora: () => new Date(),
     crearCliente: (cuenta) =>
       crearClienteInstagram({
