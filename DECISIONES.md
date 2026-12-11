@@ -45,3 +45,8 @@ Decisiones tomadas sin poder consultar. Se eligió siempre la opción más simpl
     lejos de los 60 días. No se agregó alerta si falla (solo log).
 20. **Timeout de 10 s** por llamada a Meta. Errores de red se reportan como `ErrorApiInstagram` con
     status 0.
+21. **Secreto de firma = Instagram app secret** (el de "Business login settings"), que es el que
+    corresponde a la variante Instagram Login. Si en la prueba real la firma falla, probar con el
+    App Secret general de la app de Meta (Configuración → Básica).
+22. **`IG_API_VERSION` sin valor por defecto en el código**: es obligatoria para no fijar en
+    silencio una versión que Meta pueda retirar. El README usa `v24.0` solo como ejemplo.
