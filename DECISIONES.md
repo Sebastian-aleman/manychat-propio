@@ -196,3 +196,19 @@ puntos 3, 19, 21, 27 y 58.
 67. **Pistas de error en el alta** según el código de la Graph API: 190 (token inválido), 100 (ID
     inexistente o sin acceso), 10/200 (permisos). Son códigos genéricos de la Graph API; la
     explicación siempre incluye además el mensaje literal de Meta, por si la pista no aplica.
+68. **Forma del payload del webhook (Unified Login).** El parser no cambió: exige
+    `object = "instagram"`, rutea por `entry[].id` (= `ig_user_id` de la cuenta, confirmado por el
+    dueño), lee `comments` de `entry[].changes[]` y `messages` de `entry[].messaging[]`.
+    Suposiciones a confirmar en la prueba real:
+    - El `value` de `comments` trae `id`, `text`, `from.id`, `from.username`, `media.id` y, en
+      respuestas, `parent_id` (igual que antes). Si falta `media.id`, la regla solo aplica si es
+      global.
+    - Cada item de `messaging[]` trae `sender.id`, `recipient.id`, `timestamp` (ms) y `message`
+      con `mid`, `text`, `is_echo`, `attachments`.
+    - `entry[].time` puede venir en segundos o en milisegundos (se aceptan ambos).
+    - Por si Meta manda `messages` con la forma de `changes[]` (`field: "messages"`, `value` = un
+      item de messaging), como hace el botón de prueba del panel de webhooks, también se acepta.
+      Si llega por las dos vías, el `mid` único evita procesarlo dos veces.
+    - Un `entry.id` que no está en `cuentas` deja en el log de Vercel
+      `[ruteo] cuenta desconocida <id>`: si en la prueba real aparece ese aviso con un ID
+      distinto del `ig_user_id`, ahí está el ID que hay que registrar.

@@ -1,8 +1,10 @@
 /**
- * Tipos y parseo del payload de webhooks de Instagram: campo "comments" (entry.changes)
- * y campo "messages" (entry.messaging). Ejemplo de "comments":
+ * Tipos y parseo del payload de webhooks de Instagram (Instagram API with Unified Login):
+ * objeto "instagram", entry[].id = ig_user_id de la cuenta que recibe el evento,
+ * campo "comments" en entry[].changes[] y campo "messages" en entry[].messaging[].
+ * Suposiciones sobre la forma del payload: DECISIONES.md, punto 68.
  *
- * Ejemplo:
+ * Ejemplo de "comments":
  * {
  *   "object": "instagram",
  *   "entry": [{
@@ -36,6 +38,8 @@ export interface ValorComentario {
  *                   "timestamp": 1765440000123,
  *                   "message": { "mid": "aWdf...", "text": "hola", "is_echo": false } }] }] }
  * En los ecos (mensajes que salieron de la cuenta) sender y recipient van invertidos e is_echo = true.
+ * Por si Meta lo manda con la forma de "changes" (p. ej. el botón "Probar" del panel de webhooks),
+ * también se acepta entry[].changes[] con field "messages" y value = un item de messaging.
  */
 export interface ItemMensajeria {
   sender?: { id?: string };
@@ -125,7 +129,11 @@ export function extraerMensajes(payload: PayloadWebhook): EventoMensaje[] {
 
   const eventos: EventoMensaje[] = [];
   for (const entry of payload.entry) {
-    for (const item of entry?.messaging ?? []) {
+    const items: ItemMensajeria[] = [
+      ...(entry?.messaging ?? []),
+      ...(entry?.changes ?? []).filter((c) => c?.field === "messages").map((c) => (c.value ?? {}) as ItemMensajeria),
+    ];
+    for (const item of items) {
       const m = item?.message;
       if (!m?.mid || m.is_deleted || m.is_unsupported) continue;
       eventos.push({
