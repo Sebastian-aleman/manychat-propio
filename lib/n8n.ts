@@ -59,7 +59,7 @@ export function crearClienteN8n(opciones: { fetch?: typeof fetch; timeoutMs?: nu
       } catch (error) {
         const nombre = error instanceof Error ? error.name : "";
         if (nombre === "TimeoutError" || nombre === "AbortError") {
-          throw new ErrorN8n(`n8n no respondió en ${Math.round(timeoutMs / 1000)} s`);
+          throw new ErrorN8n(`n8n no respondió en ${timeoutMs / 1000} s (timeout)`);
         }
         throw new ErrorN8n(`No se pudo conectar con n8n: ${error instanceof Error ? error.message : String(error)}`);
       }

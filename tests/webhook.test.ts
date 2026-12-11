@@ -10,7 +10,9 @@ import {
   CLAVE_PRUEBA,
   cambioComentario,
   cuenta,
+  itemMensaje,
   payloadComentarios,
+  payloadMensajes,
   regla,
 } from "./fixtures/payloads";
 
@@ -24,8 +26,9 @@ vi.mock("@/lib/segundo-plano", () => ({
 
 let repo: RepositorioMemoria;
 let cliente: ReturnType<typeof clienteMock>;
+let n8n: { pedirRespuesta: ReturnType<typeof vi.fn> };
 vi.mock("@/lib/dependencias", () => ({
-  obtenerContexto: () => ({ repo, crearCliente: () => cliente, clave: CLAVE_PRUEBA, alertar: async () => {}, ahora: () => new Date(), n8n: { pedirRespuesta: async () => ({ respuesta: "" }) }, pausaBotHoras: 12, esperaEcoMs: 0 }),
+  obtenerContexto: () => ({ repo, crearCliente: () => cliente, clave: CLAVE_PRUEBA, alertar: async () => {}, ahora: () => new Date(), n8n, pausaBotHoras: 12, esperaEcoMs: 0 }),
 }));
 
 const { GET, POST } = await import("@/app/api/webhook/instagram/route");
@@ -52,6 +55,7 @@ beforeEach(() => {
   vi.stubEnv("IG_VERIFY_TOKEN", VERIFY_TOKEN);
   repo = new RepositorioMemoria({ cuentas: [cuenta()], reglas: [regla()] });
   cliente = clienteMock();
+  n8n = { pedirRespuesta: vi.fn(async () => ({ respuesta: "¡Hola! Soy el bot." })) };
   tareas.length = 0;
 });
 
@@ -290,5 +294,50 @@ describe("POST /api/webhook/instagram (motor de reglas)", () => {
       }),
     );
     expect(res.status).toBe(400);
+  });
+});
+
+// --- POST: chatbot (campo "messages") -----------------------------------------
+describe("POST /api/webhook/instagram (messages)", () => {
+  it("responde 200 y en segundo plano manda el DM a n8n y envía la respuesta", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const res = await enviar(payloadMensajes([itemMensaje({ mid: "m-1", texto: "hola" })]));
+
+    expect(res.status).toBe(200);
+    expect(n8n.pedirRespuesta).toHaveBeenCalledWith(
+      "https://n8n.test/webhook/chat",
+      expect.objectContaining({ texto: "hola", mid: "m-1", remitente_id: "IGSID-ANA" }),
+    );
+    expect(cliente.enviarMensaje).toHaveBeenCalledWith({ igUserId: MI_IG_ID, recipientId: "IGSID-ANA", texto: "¡Hola! Soy el bot." });
+  });
+
+  it("la respuesta 200 no espera a n8n (procesamiento en segundo plano)", async () => {
+    let soltar!: () => void;
+    n8n.pedirRespuesta.mockImplementation(() => new Promise((r) => (soltar = () => r({ respuesta: "ok" }))));
+    vi.spyOn(console, "log").mockImplementation(() => {});
+
+    const res = await POST(peticionFirmada(payloadMensajes([itemMensaje({ mid: "m-lento" })])));
+    expect(res.status).toBe(200);
+    expect(cliente.enviarMensaje).not.toHaveBeenCalled();
+
+    await vi.waitFor(() => expect(n8n.pedirRespuesta).toHaveBeenCalled());
+    soltar();
+    await Promise.all(tareas.splice(0));
+    expect(cliente.enviarMensaje).toHaveBeenCalledTimes(1);
+  });
+
+  it("mensajes con firma inválida no se procesan", async () => {
+    const res = await enviar(payloadMensajes(), "sha256=" + "0".repeat(64));
+    expect(res.status).toBe(401);
+    expect(n8n.pedirRespuesta).not.toHaveBeenCalled();
+  });
+
+  it("si n8n falla, el webhook igual responde 200", async () => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    n8n.pedirRespuesta.mockRejectedValueOnce(new Error("n8n caído"));
+    const res = await enviar(payloadMensajes());
+    expect(res.status).toBe(200);
+    expect(cliente.enviarMensaje).not.toHaveBeenCalled();
+    expect(repo.mensajes[0]).toMatchObject({ estado: "error" });
   });
 });

@@ -66,3 +66,33 @@ export function regla(parcial: Partial<Regla> = {}): Regla {
     ...parcial,
   };
 }
+
+interface OpcionesMensaje {
+  mid?: string;
+  texto?: string | null;
+  remitente?: string;
+  destinatario?: string;
+  eco?: boolean;
+  /** epoch ms */
+  timestamp?: number;
+  cuentaId?: string;
+}
+
+/** Un item de entry.messaging como lo manda Meta. */
+export function itemMensaje(o: OpcionesMensaje = {}) {
+  const eco = o.eco ?? false;
+  return {
+    sender: { id: o.remitente ?? (eco ? MI_IG_ID : "IGSID-ANA") },
+    recipient: { id: o.destinatario ?? (eco ? "IGSID-ANA" : MI_IG_ID) },
+    timestamp: o.timestamp ?? Date.now(),
+    message: {
+      mid: o.mid ?? `mid.${Math.random().toString(36).slice(2)}`,
+      ...(o.texto === null ? { attachments: [{ type: "image" }] } : { text: o.texto ?? "hola, ¿precio?" }),
+      ...(eco ? { is_echo: true } : {}),
+    },
+  };
+}
+
+export function payloadMensajes(items = [itemMensaje()], cuentaId = MI_IG_ID) {
+  return { object: "instagram", entry: [{ id: cuentaId, time: Date.now(), messaging: items }] };
+}
