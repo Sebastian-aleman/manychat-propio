@@ -20,3 +20,9 @@ Decisiones tomadas sin poder consultar. Se eligió siempre la opción más simpl
 8. **`comentarios_procesados` guarda todos los comentarios evaluados** (también los sin
    coincidencia), para que un reenvío del webhook nunca procese dos veces el mismo comentario.
    Los comentarios de la propia cuenta no se guardan.
+9. **Procesamiento en segundo plano con `after()`** de `next/server` (en Vercel usa `waitUntil`).
+   Sin colas externas. Si la función muere a mitad, el comentario puede quedar en `pendiente`.
+10. **`entry.time`**: la documentación de Meta no es consistente sobre si viene en segundos o
+    milisegundos; se interpreta como segundos si es < 1e12 y como milisegundos si no.
+11. **Firma inválida → 401; JSON inválido → 400; todo lo demás → 200**, incluso si el evento no es
+    de comentarios o el procesamiento falla después.
