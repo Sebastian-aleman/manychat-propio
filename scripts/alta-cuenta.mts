@@ -60,7 +60,7 @@ if (!token) {
 let igUserId = args["ig-user-id"];
 let nombre = args.nombre;
 if (!igUserId || !nombre) {
-  const base = process.env.IG_API_BASE_URL?.trim() || "https://graph.instagram.com";
+  const base = process.env.IG_API_BASE_URL?.trim() || "https://graph.facebook.com";
   const url = `${base}/${env("IG_API_VERSION")}/me?fields=user_id,username`;
   const res = await fetch(url, { headers: { authorization: `Bearer ${token}` } }).catch((e: Error) => {
     console.error("No se pudo conectar con la API de Instagram:", e.message);

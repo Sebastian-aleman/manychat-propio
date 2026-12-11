@@ -150,3 +150,27 @@ Decisiones tomadas sin poder consultar. Se eligió siempre la opción más simpl
     reemplaza el punto 37). Así no hace falta el plan Pro de Vercel. La ruta sigue siendo
     `GET` con `Authorization: Bearer $CRON_SECRET`. Si n8n deja de llamarla, los comentarios
     atorados se quedan en `pendiente` hasta que vuelva: conviene que n8n avise si la llamada falla.
+
+## Fase 3: Instagram API with Unified Login
+
+La app de Meta es nueva y Meta ya no ofrece "Instagram API with Instagram Login". Datos
+confirmados por el dueño: host `graph.facebook.com`, token de usuario del sistema (SUAT) que no
+caduca, `IG_APP_SECRET` = secreto de la app de Meta, permisos `instagram_basic`,
+`instagram_manage_messages` e `instagram_manage_comments`, webhook del objeto `instagram` con los
+campos `comments` y `messages` (`message_echoes` no existe para suscribirse). Reemplaza los
+puntos 3, 19, 21, 27 y 58.
+
+60. **Host por defecto `https://graph.facebook.com`** (sigue configurable con `IG_API_BASE_URL`).
+    Las rutas no cambian: `POST /{ig_user_id}/messages` (private reply y chatbot) y
+    `POST /{comment_id}/replies`. **Suposición a confirmar en la prueba real:** que el envío de
+    mensajes acepte el `ig_user_id` en la ruta con el token SUAT. Si Meta lo rechaza, es un cambio
+    de una línea en `lib/instagram/client.ts`.
+61. **Se quita la renovación de tokens.** `refresh_access_token` / `ig_refresh_token` era de
+    Instagram Login y el SUAT no caduca. Se eliminaron `refrescarToken` del cliente,
+    `renovarTokenCuenta`, `guardarTokenCuenta` del repositorio y la alerta
+    `token_renovacion_fallida`. La tarea del cron (`lib/tareas/revisar-tokens.ts`) solo revisa
+    `token_expira` y alerta `token_por_vencer` si a un token con fecha le quedan menos de 10 días.
+    Se mantiene la ruta `/api/cron/refrescar-token` con ese nombre para no romper llamadas
+    existentes. La columna `token_actualizado_en` se conserva (la escribe el alta).
+62. **`IG_APP_SECRET` = secreto de la app de Meta** (Configuración de la app > Básica). El código de
+    la firma no cambia: HMAC-SHA256 del cuerpo crudo contra `X-Hub-Signature-256`.

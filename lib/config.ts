@@ -18,18 +18,18 @@ export function requerida(nombre: string): string {
 export interface ConfigInstagram {
   /** Versión de la Graph API, p. ej. la vigente en la documentación de Meta. */
   apiVersion: string;
-  /** Host base de la API. */
+  /** Host base de la API (Unified Login: https://graph.facebook.com). */
   apiBaseUrl: string;
 }
 
 export function configInstagram(): ConfigInstagram {
   return {
     apiVersion: requerida("IG_API_VERSION"),
-    apiBaseUrl: opcional("IG_API_BASE_URL") ?? "https://graph.instagram.com",
+    apiBaseUrl: opcional("IG_API_BASE_URL") ?? "https://graph.facebook.com",
   };
 }
 
-/** Secreto de la app de Meta (firma X-Hub-Signature-256). */
+/** Secreto de la app de Meta (Configuración de la app > Básica). Valida X-Hub-Signature-256. */
 export function appSecret(): string | undefined {
   return opcional("IG_APP_SECRET");
 }

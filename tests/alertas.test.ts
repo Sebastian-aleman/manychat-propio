@@ -3,7 +3,7 @@ import { crearAlertador } from "@/lib/alertas";
 import { cifrar } from "@/lib/cifrado";
 import { ErrorApiInstagram } from "@/lib/instagram/tipos";
 import { procesarComentarios } from "@/lib/motor/procesar-comentario";
-import { renovarTokens } from "@/lib/tareas/renovar-tokens";
+import { revisarTokens } from "@/lib/tareas/revisar-tokens";
 import { contextoPrueba } from "./fixtures/contexto";
 import { CLAVE_PRUEBA, cuenta } from "./fixtures/payloads";
 import { extraerComentarios } from "@/lib/instagram/webhook";
@@ -51,54 +51,35 @@ describe("crearAlertador", () => {
 });
 
 describe("alertas del token", () => {
-  it("alerta si falla la renovación", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    const c = cuenta({ token_cifrado: cifrar("t", CLAVE_PRUEBA), token_actualizado_en: "2026-11-01T00:00:00Z", token_expira: "2027-01-01T00:00:00Z" });
-    const p = contextoPrueba({ cuentas: [c] });
-    p.clienteDe(c.id).refrescarToken.mockRejectedValueOnce(new ErrorApiInstagram("Session has expired", 400, 190));
-
-    const [r] = await renovarTokens(p.ctx);
-
-    expect(r).toMatchObject({ ok: false, renovado: false });
-    expect(p.alertas).toEqual([
-      expect.objectContaining({ tipo: "token_renovacion_fallida", cuenta: "Mi cuenta", mensaje: expect.stringContaining("Session has expired") }),
-    ]);
-  });
-
   it("alerta si al token le quedan menos de 10 días", async () => {
     const p = contextoPrueba();
-    const ahora = p.ctx.ahora();
-    // Renovado hace 2 días (no toca renovar) pero vence en 5.
     p.repo.cuentas[0] = cuenta({
       token_cifrado: cifrar("t", CLAVE_PRUEBA),
-      token_actualizado_en: new Date(ahora.getTime() - 2 * DIA).toISOString(),
-      token_expira: new Date(ahora.getTime() + 5 * DIA).toISOString(),
+      token_expira: new Date(p.ctx.ahora().getTime() + 5 * DIA).toISOString(),
     });
-    await renovarTokens(p.ctx);
-    expect(p.clienteDe(1).refrescarToken).not.toHaveBeenCalled();
+    const [r] = await revisarTokens(p.ctx);
+    expect(r).toMatchObject({ dias_restantes: 5 });
     expect(p.alertas).toEqual([expect.objectContaining({ tipo: "token_por_vencer", mensaje: expect.stringContaining("5 día") })]);
   });
 
-  it("renueva los tokens de 7 días o más y no alerta si quedan 60 días", async () => {
+  it("alerta si el token ya venció", async () => {
     const p = contextoPrueba();
     p.repo.cuentas[0] = cuenta({
       token_cifrado: cifrar("t", CLAVE_PRUEBA),
-      token_actualizado_en: new Date(p.ctx.ahora().getTime() - 8 * DIA).toISOString(),
-      token_expira: new Date(p.ctx.ahora().getTime() + 52 * DIA).toISOString(),
+      token_expira: new Date(p.ctx.ahora().getTime() - DIA).toISOString(),
     });
-    const [r] = await renovarTokens(p.ctx);
-    expect(r).toMatchObject({ ok: true, renovado: true });
-    expect(p.alertas).toEqual([]);
+    await revisarTokens(p.ctx);
+    expect(p.alertas).toEqual([expect.objectContaining({ tipo: "token_por_vencer", mensaje: expect.stringContaining("venció") })]);
   });
 
-  it("un token renovado hace menos de 7 días no se vuelve a renovar", async () => {
+  it("no alerta si al token le quedan más de 10 días", async () => {
     const p = contextoPrueba();
     p.repo.cuentas[0] = cuenta({
       token_cifrado: cifrar("t", CLAVE_PRUEBA),
-      token_actualizado_en: new Date(p.ctx.ahora().getTime() - 1 * DIA).toISOString(),
-      token_expira: new Date(p.ctx.ahora().getTime() + 59 * DIA).toISOString(),
+      token_expira: new Date(p.ctx.ahora().getTime() + 30 * DIA).toISOString(),
     });
-    expect((await renovarTokens(p.ctx))[0].renovado).toBe(false);
+    await revisarTokens(p.ctx);
+    expect(p.alertas).toEqual([]);
   });
 });
 

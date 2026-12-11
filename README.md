@@ -38,7 +38,7 @@ Instagram ── webhook ──▶ POST /api/webhook/instagram
                       → POST /{IG_ID}/messages {recipient:{id}} → mensajes
 
 Crons (protegidos con CRON_SECRET)
-  /api/cron/refrescar-token     Vercel Cron, diario 09:00 UTC  renueva tokens, alerta si fallan o vencen en < 10 días
+  /api/cron/refrescar-token     Vercel Cron, diario 09:00 UTC  alerta si un token con fecha vence en < 10 días
   /api/cron/revisar-pendientes  n8n, cada 15 min               reprocesa comentarios atorados sin duplicar envíos
 ```
 
@@ -75,8 +75,8 @@ Todas están en [`.env.example`](./.env.example) con su explicación. En Vercel 
 | Variable | Para qué |
 | --- | --- |
 | `IG_API_VERSION` | Versión de la Graph API. **Sin valor por defecto** (ver abajo). |
-| `IG_API_BASE_URL` | `https://graph.instagram.com` |
-| `IG_APP_SECRET` | Valida la firma de los webhooks |
+| `IG_API_BASE_URL` | `https://graph.facebook.com` |
+| `IG_APP_SECRET` | Secreto de la app de Meta: valida la firma de los webhooks |
 | `IG_VERIFY_TOKEN` | Verificación del webhook (lo inventas tú) |
 | `ENCRYPTION_KEY` | Cifra los tokens (`openssl rand -base64 32`) |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ANON_KEY` | Base de datos y login |
@@ -84,7 +84,7 @@ Todas están en [`.env.example`](./.env.example) con su explicación. En Vercel 
 | `PAUSA_BOT_HORAS` | Pausa tras respuesta manual (default 12) |
 | `ALERTA_WEBHOOK_URL` | Alertas (opcional) |
 | `CRON_SECRET` | Protege `/api/cron/*` |
-| `IG_ACCESS_TOKEN` | Solo para `npm run cuenta:alta` |
+| `IG_ACCESS_TOKEN` | Token SUAT, solo para `npm run cuenta:alta` |
 
 ## 1. Configurar Supabase
 
@@ -105,7 +105,7 @@ Todas están en [`.env.example`](./.env.example) con su explicación. En Vercel 
      *Allow new users to sign up*. Aunque alguien se registre, el panel solo deja pasar a
      `ADMIN_EMAIL` y las tablas no son legibles con la clave anon.
 
-## 2. Configurar Meta (Instagram API with Instagram Login)
+## 2. Configurar Meta (Instagram API with Unified Login)
 
 > **Versión de la API:** este proyecto no fija una versión. Al configurarlo, revisa la versión
 > vigente en el [changelog de la Graph API](https://developers.facebook.com/docs/graph-api/changelog)
@@ -118,9 +118,9 @@ Todas están en [`.env.example`](./.env.example) con su explicación. En Vercel 
 2. En [developers.facebook.com/apps](https://developers.facebook.com/apps) crea una app tipo
    **Business** y agrega el producto **Instagram → "API setup with Instagram login"**.
 3. **Permisos** que debe pedir la app:
-   - `instagram_business_basic` (perfil y `GET /me/media` para la lista de reels del panel)
-   - `instagram_business_manage_comments` (leer comentarios y responder en público)
-   - `instagram_business_manage_messages` (private replies y chatbot por DM)
+   - `instagram_basic` (perfil y lista de reels del panel)
+   - `instagram_manage_comments` (leer comentarios y responder en público)
+   - `instagram_manage_messages` (private replies y chatbot por DM)
 4. En *Generate access tokens* agrega tu cuenta de Instagram y genera el token. Es
    **long-lived (60 días)**; la app lo renueva sola. Lo usarás en el paso 3 (alta de la cuenta).
 5. Copia el **Instagram app secret** (*Business login settings*) a `IG_APP_SECRET` e inventa
@@ -136,7 +136,7 @@ Todas están en [`.env.example`](./.env.example) con su explicación. En Vercel 
 8. **Activa la suscripción de tu cuenta** a la app (con el token de la cuenta):
 
 ```bash
-curl -X POST "https://graph.instagram.com/$IG_API_VERSION/me/subscribed_apps?subscribed_fields=comments,messages" -H "Authorization: Bearer $IG_ACCESS_TOKEN"
+curl -X POST "https://graph.facebook.com/$IG_API_VERSION/$IG_ID/subscribed_apps?subscribed_fields=comments,messages" -H "Authorization: Bearer $IG_ACCESS_TOKEN"
 ```
 
 9. **Modo desarrollo vs. producción:** en modo desarrollo solo llegan webhooks de cuentas con
@@ -239,7 +239,7 @@ correo), la app hace `POST` con:
 { "tipo": "envio_fallido", "cuenta": "Mi cuenta", "mensaje": "No se pudo mandar el DM…", "fecha": "2026-12-11T18:20:31.123Z" }
 ```
 
-`tipo` es uno de: `token_renovacion_fallida`, `token_por_vencer` (< 10 días),
+`tipo` es uno de: `token_por_vencer` (< 10 días; nunca para tokens sin caducidad),
 `comentarios_pendientes`, `envio_fallido`, `n8n_fallo`. `cuenta` es el nombre de la cuenta o
 `null`. Sin la variable, las alertas solo quedan en el log de Vercel.
 
@@ -248,8 +248,8 @@ correo), la app hace `POST` con:
 Las dos rutas exigen la cabecera `Authorization: Bearer $CRON_SECRET` (sin ella responden 401).
 
 - `/api/cron/refrescar-token`, **diario desde Vercel Cron** (`vercel.json`; Vercel manda la
-  cabecera solo): renueva con `GET /refresh_access_token` los tokens con 7 días o más y alerta si
-  falla o si a alguno le quedan menos de 10 días.
+  cabecera solo): con Unified Login no hay renovación; solo alerta si a algún token con fecha de
+  vencimiento le quedan menos de 10 días.
 - `/api/cron/revisar-pendientes`, **cada 15 min desde n8n** (no está en `vercel.json`, así
   funciona en el plan Hobby): comentarios en `pendiente` por más de 10 min. Si ya hay un envío
   exitoso no se reenvía; si siguen dentro de los 7 días se reprocesan (máx. 3 intentos); si no,
@@ -296,7 +296,7 @@ Si tienes varias cuentas, arriba aparece un selector.
 - Private reply solo hasta 7 días después del comentario.
 - Mensajes del chatbot solo dentro de las 24 h desde el último mensaje de la persona, y solo
   como respuesta a lo que ella escribió.
-- Token long-lived de 60 días renovado con `refresh_access_token`.
+- Token de usuario del sistema (SUAT) sin caducidad, guardado cifrado.
 
 ## Probar el webhook a mano
 

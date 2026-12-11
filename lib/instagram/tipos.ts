@@ -30,9 +30,6 @@ export interface ClienteInstagram {
 
   /** GET /me/media: publicaciones y reels de la cuenta (más recientes primero). */
   listarMedia(limite?: number): Promise<Media[]>;
-
-  /** GET /refresh_access_token?grant_type=ig_refresh_token. */
-  refrescarToken(tokenActual: string): Promise<{ accessToken: string; expiraEnSegundos: number | null }>;
 }
 
 /** Error de la Graph API con los datos que Meta devuelve en `error`. */

@@ -37,18 +37,6 @@ export function crearRepositorioSupabase(db: SupabaseClient): Repositorio {
       return (data ?? []) as Cuenta[];
     },
 
-    async guardarTokenCuenta(cuentaId, tokenCifrado, expiraEn) {
-      const { error } = await db
-        .from("cuentas")
-        .update({
-          token_cifrado: tokenCifrado,
-          token_expira: expiraEn ? expiraEn.toISOString() : null,
-          token_actualizado_en: new Date().toISOString(),
-        })
-        .eq("id", cuentaId);
-      if (error) fallar("guardarTokenCuenta", error);
-    },
-
     // --- comment to DM ---
     async reglasActivas(cuentaId): Promise<Regla[]> {
       const { data, error } = await db

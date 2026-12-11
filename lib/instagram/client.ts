@@ -1,11 +1,11 @@
 import { ErrorApiInstagram, type ClienteInstagram, type Media } from "./tipos";
 
 export interface OpcionesCliente {
-  /** p. ej. "https://graph.instagram.com" */
+  /** p. ej. "https://graph.facebook.com" (variable IG_API_BASE_URL) */
   apiBaseUrl: string;
   /** p. ej. "v24.0" (variable IG_API_VERSION) */
   apiVersion: string;
-  /** Devuelve el access token vigente (de config_token o del entorno). */
+  /** Devuelve el access token de la cuenta (descifrado de cuentas.token_cifrado). */
   obtenerToken: () => Promise<string>;
   /** Inyectable para tests. Por defecto, fetch global. */
   fetch?: typeof fetch;
@@ -18,7 +18,7 @@ interface ErrorGraph {
 }
 
 /**
- * Único módulo que habla con la API de Instagram (Graph API, Instagram Login).
+ * Único módulo que habla con la API de Instagram (Graph API, Instagram API with Unified Login).
  * Todo lo demás depende de la interfaz ClienteInstagram, así que se mockea fácil.
  */
 export function crearClienteInstagram(opciones: OpcionesCliente): ClienteInstagram {
@@ -111,16 +111,6 @@ export function crearClienteInstagram(opciones: OpcionesCliente): ClienteInstagr
           timestamp: m.timestamp ?? null,
         }),
       );
-    },
-
-    async refrescarToken(tokenActual: string) {
-      // Endpoint sin versión: GET https://graph.instagram.com/refresh_access_token
-      const url = new URL(`${base}/refresh_access_token`);
-      url.searchParams.set("grant_type", "ig_refresh_token");
-      url.searchParams.set("access_token", tokenActual);
-      const r = await pedir<{ access_token?: string; expires_in?: number }>(url.toString(), { method: "GET" });
-      if (!r?.access_token) throw new ErrorApiInstagram("refresh_access_token no devolvió access_token", 200);
-      return { accessToken: r.access_token, expiraEnSegundos: r.expires_in ?? null };
     },
   };
 }
