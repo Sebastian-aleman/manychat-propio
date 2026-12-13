@@ -18,6 +18,9 @@ export interface Regla {
   link: string | null;
   respuesta_publica: string | null;
   activa: boolean;
+  /** Archivo adjunto: se manda como link /archivo/<token> (ver lib/archivos.ts). */
+  archivo_token?: string | null;
+  archivo_nombre?: string | null;
 }
 
 export type ResultadoComentario = "pendiente" | "sin_coincidencia" | "expirado" | "enviado" | "error";

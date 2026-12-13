@@ -2,7 +2,7 @@ import { sinAlertas, type Alertador } from "@/lib/alertas";
 import type { Cuenta, Repositorio } from "@/lib/db/tipos";
 import type { EventoComentario } from "@/lib/instagram/webhook";
 import { ErrorApiInstagram, type ClienteInstagram } from "@/lib/instagram/tipos";
-import { llenarPlantilla } from "./plantilla";
+import { armarMensajeDm, llenarPlantilla } from "./plantilla";
 import { buscarRegla } from "./reglas";
 
 /** Meta solo permite la private reply hasta 7 días después del comentario. */
@@ -16,6 +16,8 @@ export interface DependenciasMotor {
   cuenta: Cuenta;
   alertar?: Alertador;
   ahora?: () => Date;
+  /** Base pública de la app para los links de archivos (APP_URL). Sin ella, el DM sale sin el link. */
+  urlBase?: string | null;
 }
 
 export type ResultadoProceso =
@@ -90,7 +92,15 @@ export async function ejecutarComentario(
   }
 
   const vars = { username: evento.username, link: regla.link };
-  const mensaje = llenarPlantilla(regla.mensaje, vars);
+  const { texto: mensaje, archivoSinLink } = armarMensajeDm(regla, evento.username, deps.urlBase);
+  if (archivoSinLink) {
+    console.error(`[motor] la regla ${regla.id} tiene archivo pero falta APP_URL: el DM sale sin el link`);
+    await (deps.alertar ?? sinAlertas)({
+      tipo: "envio_fallido",
+      cuenta: cuenta.nombre,
+      mensaje: `La regla "${regla.palabra_clave}" tiene un archivo pero falta APP_URL: el DM del comentario ${evento.commentId} salió sin el link de descarga.`,
+    });
+  }
   const respuestaPublica = regla.respuesta_publica ? llenarPlantilla(regla.respuesta_publica, vars) : null;
 
   // 5. Private reply (una sola, sin reintentos automáticos).

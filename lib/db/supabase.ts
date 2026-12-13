@@ -41,7 +41,7 @@ export function crearRepositorioSupabase(db: SupabaseClient): Repositorio {
     async reglasActivas(cuentaId): Promise<Regla[]> {
       const { data, error } = await db
         .from("reglas")
-        .select("id, cuenta_id, reel_id, palabra_clave, mensaje, link, respuesta_publica, activa")
+        .select("id, cuenta_id, reel_id, palabra_clave, mensaje, link, respuesta_publica, activa, archivo_token, archivo_nombre")
         .eq("cuenta_id", cuentaId)
         .eq("activa", true)
         .order("id", { ascending: true });

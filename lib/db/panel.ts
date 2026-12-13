@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { DatosArchivo } from "@/lib/archivos";
 import type { Conversacion, Mensaje, Regla } from "./tipos";
 
 /** Consultas del panel (service role). Llamar SOLO después de requerirAdmin(). */
@@ -56,27 +57,31 @@ export async function listarCuentas(db: SupabaseClient): Promise<CuentaPanel[]> 
 }
 
 // --- reglas ---
-const COLUMNAS_REGLA = "id, cuenta_id, reel_id, palabra_clave, mensaje, link, respuesta_publica, activa";
+const COLUMNAS_REGLA =
+  "id, cuenta_id, reel_id, palabra_clave, mensaje, link, respuesta_publica, activa, archivo_ruta, archivo_nombre, archivo_tipo, archivo_tamano, archivo_token";
 
-export async function listarReglas(db: SupabaseClient, cuentaId: number): Promise<Regla[]> {
+/** Regla con todos los datos del archivo (solo en el panel; la ruta del bucket no sale del servidor salvo aquí). */
+export type ReglaPanel = Regla & DatosArchivo;
+
+export async function listarReglas(db: SupabaseClient, cuentaId: number): Promise<ReglaPanel[]> {
   return revisar(
     "listarReglas",
     await db.from("reglas").select(COLUMNAS_REGLA).eq("cuenta_id", cuentaId).order("activa", { ascending: false }).order("id"),
-  ) as Regla[];
+  ) as ReglaPanel[];
 }
 
-export async function obtenerRegla(db: SupabaseClient, cuentaId: number, id: number): Promise<Regla | null> {
+export async function obtenerRegla(db: SupabaseClient, cuentaId: number, id: number): Promise<ReglaPanel | null> {
   return revisar(
     "obtenerRegla",
     await db.from("reglas").select(COLUMNAS_REGLA).eq("cuenta_id", cuentaId).eq("id", id).maybeSingle(),
-  ) as Regla | null;
+  ) as ReglaPanel | null;
 }
 
-export async function crearRegla(db: SupabaseClient, cuentaId: number, datos: DatosRegla): Promise<void> {
+export async function crearRegla(db: SupabaseClient, cuentaId: number, datos: DatosRegla & Partial<DatosArchivo>): Promise<void> {
   revisar("crearRegla", await db.from("reglas").insert({ ...datos, cuenta_id: cuentaId }));
 }
 
-export async function actualizarRegla(db: SupabaseClient, cuentaId: number, id: number, datos: Partial<DatosRegla>) {
+export async function actualizarRegla(db: SupabaseClient, cuentaId: number, id: number, datos: Partial<DatosRegla & DatosArchivo>) {
   revisar("actualizarRegla", await db.from("reglas").update(datos).eq("cuenta_id", cuentaId).eq("id", id));
 }
 

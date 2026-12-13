@@ -257,3 +257,27 @@ puntos 3, 19, 21, 27 y 58.
     se conservan (`envios_dm.regla_id` queda null por la FK `on delete set null`). Los botones con
     confirmación están desactivados hasta que carga el JavaScript, para que un clic temprano no borre
     sin preguntar.
+
+## Fase 5: archivos en las reglas
+
+74. **El archivo va como link de descarga, no como adjunto de Instagram.** La private reply es un
+    solo mensaje (no se puede mandar texto + archivo aparte) y no hay confirmación de que la API de
+    Instagram acepte PDF/Excel como adjunto, así que no se inventó. El texto del DM lleva
+    `{APP_URL}/archivo/<token>`, en `{archivo}` si la plantilla lo usa o al final como
+    "📎 nombre: link". Si el texto pasa de 1000 caracteres se recorta el texto, nunca el link.
+75. **Bucket privado `archivos-reglas` + ruta de la app.** `/archivo/<token>` busca la regla por
+    `archivo_token` (UUID aleatorio) y redirige a una URL firmada de 60 s con el nombre original.
+    Así el bucket no es público, el link es corto y de tu dominio, y deja de funcionar (404) si
+    quitas/cambias el archivo o borras la regla. Riesgo aceptado: quien tenga el link puede
+    descargar el archivo (es lo que se busca: lo recibe cualquiera que comente la palabra clave).
+    La ruta no se ve afectada por el estado activa/apagada de la regla.
+76. **Máximo 4 MB** (PDF, Excel, CSV, Word, PowerPoint, TXT, ZIP, JPG, PNG). Vercel corta los
+    cuerpos en 4.5 MB, así que el archivo pasa por la Server Action (`bodySizeLimit: "5mb"` en
+    `next.config.ts`) en vez de subirlo directo del navegador a Storage. Lo más simple; para
+    archivos más grandes está el campo Link (Drive, Dropbox…). El bucket también limita 4 MB.
+77. **Orden al guardar:** se sube el archivo nuevo, luego se guarda la regla y al final se borra el
+    archivo anterior; si guardar la regla falla, se borra el recién subido. Borrar del bucket nunca
+    rompe la acción (si falla queda un huérfano y un log). Eliminar la regla también borra su
+    archivo.
+78. **Sin `APP_URL`** se usa `VERCEL_PROJECT_PRODUCTION_URL` (variable de sistema de Vercel). Si no
+    hay ninguna, el DM sale sin el link y llega una alerta `envio_fallido` explicándolo.

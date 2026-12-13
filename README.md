@@ -94,6 +94,8 @@ Todas están en [`.env.example`](./.env.example) con su explicación. En Vercel 
    1. `20261211000000_tablas_iniciales.sql`
    2. `20261211010000_cuentas.sql` (crea `cuentas`, liga todo a una cuenta y elimina `config_token`)
    3. `20261211020000_chatbot.sql` (`conversaciones` y `mensajes`)
+   4. `20261213000000_archivos_reglas.sql` (archivo adjunto por regla y bucket privado
+      `archivos-reglas` en Storage)
 3. Copia `Project URL`, la `service_role key` y la `anon`/`publishable key` a `SUPABASE_URL`,
    `SUPABASE_SERVICE_ROLE_KEY` y `SUPABASE_ANON_KEY`. Todas las tablas tienen RLS sin políticas:
    solo el servidor (service role) accede a los datos.
@@ -341,7 +343,12 @@ curl -H "Authorization: Bearer $CRON_SECRET" https://TU-DOMINIO/api/cron/revisar
 ábrelo en el mismo navegador).
 
 - **Reglas:** crear, editar, activar, apagar y eliminar (pide confirmación; el historial de
-  envíos se conserva). El reel se elige de la lista de tus
+  envíos se conserva).
+- **Archivo por regla (opcional):** PDF, Excel, CSV, Word, PowerPoint, TXT, ZIP o imagen, hasta
+  4 MB. Se guarda en el bucket privado `archivos-reglas` y el DM lleva un link de descarga
+  `https://TU-DOMINIO/archivo/<código>` (necesita `APP_URL`). Usa `{archivo}` en el mensaje para
+  elegir dónde va; si no, se agrega al final como "📎 nombre: link". El link deja de funcionar si
+  quitas o cambias el archivo o borras la regla. Para archivos más grandes, usa el campo Link. El reel se elige de la lista de tus
   publicaciones (`GET /{ig_user_id}/media`, con miniatura y caption) o la regla queda global.
   La lista se guarda 5 minutos; si acabas de publicar un reel, usa "Actualizar reels ahora".
 - **Envíos:** log de DMs por comentario, filtrable por reel y estado.

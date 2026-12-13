@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import { useFormStatus } from "react-dom";
-import { claseBoton, type VarianteBoton } from "./_ui";
+import { claseBoton, claseInput, type VarianteBoton } from "./_ui";
 
 /**
  * Botón de envío de un <form action={serverAction}>. Mientras la acción corre se desactiva y
@@ -96,5 +96,62 @@ export function SelectorCuenta({
         ))}
       </select>
     </form>
+  );
+}
+
+/**
+ * Archivo de la regla: muestra el actual, permite reemplazarlo o quitarlo, y avisa antes de enviar
+ * si el archivo nuevo es muy grande o de un tipo no permitido (el servidor lo vuelve a validar).
+ */
+export function CampoArchivo({
+  actual,
+  aceptar,
+  maxBytes,
+}: {
+  actual: { nombre: string; tamano: string; url: string } | null;
+  aceptar: string;
+  maxBytes: number;
+}) {
+  const [error, setError] = useState<string | null>(null);
+  const [quitar, setQuitar] = useState(false);
+  const permitidas = aceptar.split(",");
+
+  return (
+    <div className="flex flex-col gap-2">
+      {actual && (
+        <div className={`flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white p-3 text-sm ${quitar ? "opacity-50" : ""}`}>
+          <span aria-hidden>📎</span>
+          <a href={actual.url} target="_blank" rel="noreferrer" className={`min-w-0 break-all font-medium underline ${quitar ? "line-through" : ""}`}>
+            {actual.nombre}
+          </a>
+          {actual.tamano && <span className="text-xs text-slate-500">{actual.tamano}</span>}
+          <label className="ml-auto flex items-center gap-1.5 text-xs text-red-700">
+            <input type="checkbox" name="quitar_archivo" checked={quitar} onChange={(e) => setQuitar(e.target.checked)} className="h-4 w-4" />
+            Quitar archivo
+          </label>
+        </div>
+      )}
+      <input
+        type="file"
+        name="archivo"
+        accept={aceptar}
+        aria-invalid={Boolean(error)}
+        className={`${claseInput} file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-1 file:text-sm file:font-medium`}
+        onChange={(e) => {
+          const input = e.currentTarget;
+          const f = input.files?.[0];
+          let msg = "";
+          if (f) {
+            const ext = `.${f.name.split(".").pop()?.toLowerCase() ?? ""}`;
+            if (!permitidas.includes(ext)) msg = "Tipo de archivo no permitido.";
+            else if (f.size > maxBytes) msg = `Pesa ${(f.size / 1024 / 1024).toFixed(1)} MB; el máximo es ${maxBytes / 1024 / 1024} MB.`;
+          }
+          input.setCustomValidity(msg);
+          setError(msg || null);
+          if (f && !msg) setQuitar(false);
+        }}
+      />
+      {error && <p className="text-sm text-red-700">{error}</p>}
+    </div>
   );
 }

@@ -82,6 +82,7 @@ export async function revisarPendientes(ctx: Contexto): Promise<ResultadoPendien
         cuenta,
         alertar: ctx.alertar,
         ahora: ctx.ahora,
+        urlBase: ctx.urlBase,
       });
       anotar("reprocesado", r.tipo);
     } catch (error) {
