@@ -80,6 +80,11 @@ export async function actualizarRegla(db: SupabaseClient, cuentaId: number, id: 
   revisar("actualizarRegla", await db.from("reglas").update(datos).eq("cuenta_id", cuentaId).eq("id", id));
 }
 
+/** Borra la regla. Los envíos que la usaron se conservan (regla_id queda null por la FK). */
+export async function borrarRegla(db: SupabaseClient, cuentaId: number, id: number): Promise<void> {
+  revisar("borrarRegla", await db.from("reglas").delete().eq("cuenta_id", cuentaId).eq("id", id));
+}
+
 // --- envíos ---
 export async function listarEnvios(
   db: SupabaseClient,

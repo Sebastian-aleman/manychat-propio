@@ -1,8 +1,10 @@
 import { notFound } from "next/navigation";
 import { requerirAdmin } from "@/lib/auth";
 import { obtenerRegla } from "@/lib/db/panel";
-import { contextoPanel, mediaDeCuenta } from "@/lib/panel";
+import { contextoPanel } from "@/lib/panel";
+import { eliminarRegla } from "../acciones";
 import { FormularioRegla } from "../formulario";
+import { BotonEnviar } from "../../_cliente";
 import { Aviso, Titulo } from "../../_ui";
 
 export default async function EditarRegla({
@@ -13,17 +15,26 @@ export default async function EditarRegla({
   searchParams: Promise<{ error?: string }>;
 }) {
   await requerirAdmin();
-  const { db, actual } = await contextoPanel();
+  const [{ db, actual }, { id }, { error }] = await Promise.all([contextoPanel(), params, searchParams]);
   if (!actual) return null;
-  const [{ id }, { error }] = await Promise.all([params, searchParams]);
   const regla = await obtenerRegla(db, actual.id, Number(id));
   if (!regla) notFound();
-  const { media, error: errorMedia } = await mediaDeCuenta(actual.id);
   return (
     <>
-      <Titulo>Editar regla</Titulo>
+      <Titulo
+        accion={
+          <form action={eliminarRegla}>
+            <input type="hidden" name="id" value={regla.id} />
+            <BotonEnviar variante="peligro" pendiente="Eliminando…" confirmar={`¿Eliminar la regla "${regla.palabra_clave}"? No se puede deshacer.`}>
+              Eliminar
+            </BotonEnviar>
+          </form>
+        }
+      >
+        Editar regla
+      </Titulo>
       {error && <Aviso>{error}</Aviso>}
-      <FormularioRegla regla={regla} media={media} errorMedia={errorMedia} />
+      <FormularioRegla regla={regla} cuentaId={actual.id} />
     </>
   );
 }

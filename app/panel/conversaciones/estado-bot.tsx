@@ -1,7 +1,8 @@
 import type { Conversacion } from "@/lib/db/tipos";
 import { fechaCorta } from "@/lib/panel";
 import { cambiarEstadoBot } from "./acciones";
-import { Boton, Insignia } from "../_ui";
+import { BotonEnviar } from "../_cliente";
+import { Insignia } from "../_ui";
 
 export function estadoBot(c: Conversacion, ahora = new Date()): "activo" | "pausado" | "apagado" {
   if (!c.bot_activo) return "apagado";
@@ -23,9 +24,9 @@ export function BotonBot({ c, volver }: { c: Conversacion; volver: string }) {
       <input type="hidden" name="id" value={c.id} />
       <input type="hidden" name="activo" value={activo ? "0" : "1"} />
       <input type="hidden" name="volver" value={volver} />
-      <Boton variante={activo ? "peligro" : "secundario"} className="!py-1">
+      <BotonEnviar variante={activo ? "peligro" : "secundario"} className="!py-1" pendiente={activo ? "Pausando…" : "Reactivando…"}>
         {activo ? "Pausar bot" : "Reactivar bot"}
-      </Boton>
+      </BotonEnviar>
     </form>
   );
 }

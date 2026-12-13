@@ -5,9 +5,8 @@ import { Boton, Insignia, Tarjeta, Titulo, Vacio, claseInput } from "../_ui";
 
 export default async function Envios({ searchParams }: { searchParams: Promise<{ reel?: string; estado?: string }> }) {
   await requerirAdmin();
-  const { db, actual } = await contextoPanel();
+  const [{ db, actual }, { reel, estado }] = await Promise.all([contextoPanel(), searchParams]);
   if (!actual) return null;
-  const { reel, estado } = await searchParams;
   const [envios, reels, { media }] = await Promise.all([
     listarEnvios(db, actual.id, { mediaId: reel || undefined, estado: estado || undefined }),
     reelsConEnvios(db, actual.id),

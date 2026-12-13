@@ -1,3 +1,5 @@
+import { cache } from "react";
+import { unstable_cache } from "next/cache";
 import { cookies } from "next/headers";
 import { claveCifrado, configInstagram, configSupabase, opcional } from "@/lib/config";
 import { listarCuentas, type CuentaPanel } from "@/lib/db/panel";
@@ -8,6 +10,8 @@ import { describirError } from "@/lib/motor/procesar-comentario";
 import { tokenDeCuenta } from "@/lib/token";
 
 export const COOKIE_CUENTA = "cuenta_panel";
+/** Segundos que se reutiliza la lista de reels de Meta antes de volver a pedirla. */
+export const CACHE_MEDIA_S = 300;
 
 /** Cliente con service role. Solo después de requerirAdmin(). */
 export function dbPanel() {
@@ -15,33 +19,53 @@ export function dbPanel() {
   return crearClienteSupabase(url, serviceRoleKey);
 }
 
-/** Cuentas y la seleccionada (cookie). Sin cuentas → actual null. */
-export async function contextoPanel(): Promise<{ db: ReturnType<typeof dbPanel>; cuentas: CuentaPanel[]; actual: CuentaPanel | null }> {
-  const db = dbPanel();
-  const cuentas = await listarCuentas(db);
-  const elegida = Number((await cookies()).get(COOKIE_CUENTA)?.value);
-  const actual = cuentas.find((c) => c.id === elegida) ?? cuentas.find((c) => c.activa) ?? cuentas[0] ?? null;
-  return { db, cuentas, actual };
+/**
+ * Cuentas y la seleccionada (cookie). Sin cuentas → actual null.
+ * cache(): el layout y la página comparten la misma consulta en cada petición.
+ */
+export const contextoPanel = cache(
+  async (): Promise<{ db: ReturnType<typeof dbPanel>; cuentas: CuentaPanel[]; actual: CuentaPanel | null }> => {
+    const db = dbPanel();
+    const cuentas = await listarCuentas(db);
+    const elegida = Number((await cookies()).get(COOKIE_CUENTA)?.value);
+    const actual = cuentas.find((c) => c.id === elegida) ?? cuentas.find((c) => c.activa) ?? cuentas[0] ?? null;
+    return { db, cuentas, actual };
+  },
+);
+
+export const tagMedia = (cuentaId: number) => `media-cuenta-${cuentaId}`;
+
+/** Pide la lista a Meta. Lanza si falla, para que unstable_cache no guarde el error. */
+async function pedirMedia(cuentaId: number): Promise<Media[]> {
+  const repo = crearRepositorioSupabase(dbPanel());
+  const cuenta = await repo.obtenerCuentaPorId(cuentaId);
+  if (!cuenta) throw new Error("Cuenta no encontrada");
+  const clave = claveCifrado();
+  const ig = configInstagram();
+  const cliente = crearClienteInstagram({
+    apiBaseUrl: ig.apiBaseUrl,
+    apiVersion: ig.apiVersion,
+    obtenerToken: async () => tokenDeCuenta(cuenta, clave),
+  });
+  return cliente.listarMedia({ igUserId: cuenta.ig_user_id, limite: 50 });
 }
 
-/** Reels/publicaciones de la cuenta vía GET /{ig_user_id}/media. Nunca lanza: devuelve el error para mostrarlo. */
-export async function mediaDeCuenta(cuentaId: number): Promise<{ media: Media[]; error: string | null }> {
+/**
+ * Reels/publicaciones de la cuenta vía GET /{ig_user_id}/media. Nunca lanza: devuelve el error
+ * para mostrarlo. La lista se guarda CACHE_MEDIA_S segundos entre peticiones (Meta es la llamada
+ * más lenta del panel) y se comparte dentro de la misma petición; "Actualizar reels" la invalida.
+ */
+export const mediaDeCuenta = cache(async (cuentaId: number): Promise<{ media: Media[]; error: string | null }> => {
   try {
-    const repo = crearRepositorioSupabase(dbPanel());
-    const cuenta = await repo.obtenerCuentaPorId(cuentaId);
-    if (!cuenta) return { media: [], error: "Cuenta no encontrada" };
-    const clave = claveCifrado();
-    const ig = configInstagram();
-    const cliente = crearClienteInstagram({
-      apiBaseUrl: ig.apiBaseUrl,
-      apiVersion: ig.apiVersion,
-      obtenerToken: async () => tokenDeCuenta(cuenta, clave),
-    });
-    return { media: await cliente.listarMedia({ igUserId: cuenta.ig_user_id, limite: 50 }), error: null };
+    const media = await unstable_cache(() => pedirMedia(cuentaId), ["media-cuenta", String(cuentaId)], {
+      revalidate: CACHE_MEDIA_S,
+      tags: [tagMedia(cuentaId)],
+    })();
+    return { media, error: null };
   } catch (error) {
     return { media: [], error: describirError(error) };
   }
-}
+});
 
 const formato = () =>
   new Intl.DateTimeFormat("es", {
