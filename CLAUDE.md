@@ -33,6 +33,7 @@ Reemplazo propio de ManyChat para Instagram, con la API oficial de Meta:
 app/api/webhook/instagram/route.ts     Webhook (GET verificación, POST comments + messages)
 app/api/cron/refrescar-token/          Opcional, sin programar: alerta tokens con fecha; salta los SUAT (sin caducidad)
 app/api/cron/revisar-pendientes/       Cada 15 min (lo llama n8n; vercel.json solo fija la región): reprocesa comentarios atorados
+app/archivo/[token]/route.ts           Link público de descarga del archivo de una regla (→ URL firmada 60 s)
 app/login, app/auth/                   Magic link (solo ADMIN_EMAIL)
 app/panel/                             Panel: reglas, envíos, conversaciones, cuentas
 proxy.ts                               Refresca la sesión de Supabase en /panel
@@ -44,6 +45,7 @@ lib/alertas.ts                         POST a ALERTA_WEBHOOK_URL
 lib/tareas/                            Lógica de los crons
 lib/instagram/client.ts                Único módulo que hace fetch a Meta (interfaz ClienteInstagram)
 lib/cifrado.ts                         AES-256-GCM para tokens (ENCRYPTION_KEY)
+lib/archivos.ts                        Archivos de reglas: validar, subir/borrar (bucket privado), link de descarga
 lib/db/                                Repositorio (interfaz, Supabase, memoria) + consultas del panel
 lib/dependencias.ts                    Contexto real (repo, clientes, alertas, n8n, reloj)
 lib/auth.ts                            requerirAdmin() / esAdmin()
@@ -69,6 +71,7 @@ tests/                                 Tests con payloads de ejemplo y fixtures
 - Private reply: `POST /{IG_ID}/messages` con `{"recipient":{"comment_id":"..."},"message":{"text":"..."}}`
 - Mensaje del chatbot: `POST /{IG_ID}/messages` con `{"recipient":{"id":"<IGSID>"},"message":{"text":"..."}}`
 - Respuesta pública: `POST /{comment_id}/replies` con `message`
+- Archivos de reglas: **no** se adjuntan por la API; van como link `{APP_URL}/archivo/<token>` en el texto.
 - Reels del panel: `GET /{IG_ID}/media?fields=id,caption,media_type,media_url,thumbnail_url,permalink,timestamp`
 - Validar token (alta de cuenta): `GET /{IG_ID}?fields=id,username`
 - Webhook: objeto `instagram`, campos `comments` (`entry[].changes[]`) y `messages`

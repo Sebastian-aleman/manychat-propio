@@ -80,3 +80,12 @@ export function adminEmail(): string | undefined {
 export function appUrl(): string | undefined {
   return opcional("APP_URL")?.replace(/\/+$/, "");
 }
+
+/**
+ * Base de los links de descarga de archivos que van en los DMs: APP_URL o, si falta, el dominio de
+ * producción que Vercel pone en VERCEL_PROJECT_PRODUCTION_URL. null si no hay ninguno.
+ */
+export function urlBasePublica(): string | null {
+  const vercel = opcional("VERCEL_PROJECT_PRODUCTION_URL");
+  return appUrl() ?? (vercel ? `https://${vercel.replace(/^https?:\/\//, "").replace(/\/+$/, "")}` : null);
+}

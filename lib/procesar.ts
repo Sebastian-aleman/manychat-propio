@@ -73,6 +73,7 @@ export async function procesarEventos(eventos: EventosWebhook, ctx: Contexto): P
           cuenta,
           alertar: ctx.alertar,
           ahora: ctx.ahora,
+          urlBase: ctx.urlBase,
         });
       }
       if (grupo.mensajes.length) await procesarMensajes(grupo.mensajes, cuenta, ctx);

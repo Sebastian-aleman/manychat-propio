@@ -19,7 +19,18 @@ vi.mock("@/lib/supabase/servidor", () => ({
 }));
 
 const borrarRegla = vi.fn(async () => {});
-vi.mock("@/lib/db/panel", async (original) => ({ ...(await original<typeof import("@/lib/db/panel")>()), borrarRegla }));
+const obtenerRegla = vi.fn(async (): Promise<{ archivo_ruta: string | null } | null> => ({ archivo_ruta: "3/tok/guia.pdf" }));
+vi.mock("@/lib/db/panel", async (original) => ({ ...(await original<typeof import("@/lib/db/panel")>()), borrarRegla, obtenerRegla }));
+
+const borrados: string[][] = [];
+vi.mock("@/lib/archivos", async (original) => ({
+  ...(await original<typeof import("@/lib/archivos")>()),
+  almacenSupabase: () => ({
+    subir: async () => {},
+    borrar: async (rutas: string[]) => void borrados.push(rutas),
+    urlFirmada: async () => "https://firmada.test",
+  }),
+}));
 
 const dbFalsa = { soy: "db" };
 vi.mock("@/lib/panel", () => ({
@@ -51,6 +62,7 @@ beforeEach(() => {
   vi.stubEnv("ADMIN_EMAIL", "admin@ejemplo.test");
   claims = { data: { claims: { email: "admin@ejemplo.test" } }, error: null };
   borrarRegla.mockClear();
+  borrados.length = 0;
   vi.mocked(updateTag).mockClear();
 });
 
@@ -73,12 +85,22 @@ describe("eliminar regla", () => {
   it("borra la regla de la cuenta actual y vuelve a la lista con aviso", async () => {
     expect(await destinoDe(eliminarRegla(form({ id: "5" })))).toBe("/panel/reglas?ok=eliminada");
     expect(borrarRegla).toHaveBeenCalledWith(dbFalsa, 3, 5);
+    expect(obtenerRegla).toHaveBeenCalledWith(dbFalsa, 3, 5);
+    expect(borrados).toEqual([["3/tok/guia.pdf"]]); // también borra su archivo del bucket
+  });
+
+  it("una regla sin archivo se borra sin tocar el bucket", async () => {
+    obtenerRegla.mockResolvedValueOnce({ archivo_ruta: null });
+    await destinoDe(eliminarRegla(form({ id: "6" })));
+    expect(borrarRegla).toHaveBeenCalledWith(dbFalsa, 3, 6);
+    expect(borrados).toEqual([]);
   });
 
   it("sin sesión de admin no borra nada", async () => {
     claims = { data: { claims: { email: "intruso@ejemplo.test" } }, error: null };
     expect(await destinoDe(eliminarRegla(form({ id: "5" })))).toBe("/login");
     expect(borrarRegla).not.toHaveBeenCalled();
+    expect(borrados).toEqual([]);
   });
 
   it("con un id inválido no borra nada", async () => {

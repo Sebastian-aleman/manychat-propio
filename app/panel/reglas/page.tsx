@@ -35,6 +35,12 @@ export default async function Reglas({ searchParams }: { searchParams: Promise<{
                   <Insignia tono="azul">{r.palabra_clave}</Insignia>
                   <Insignia tono={r.activa ? "verde" : "gris"}>{r.activa ? "Activa" : "Apagada"}</Insignia>
                   {r.respuesta_publica && <Insignia>+ respuesta pública</Insignia>}
+                  {r.archivo_nombre && (
+                    <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full bg-violet-100 px-2 py-0.5 text-xs font-medium text-violet-800">
+                      <span aria-hidden>📎</span>
+                      <span className="truncate">{r.archivo_nombre}</span>
+                    </span>
+                  )}
                 </div>
                 <p className={`text-sm ${r.activa ? "text-slate-700" : "text-slate-500"}`}>{recortar(r.mensaje, 120)}</p>
                 <p className="mt-1 truncate text-xs text-slate-500">

@@ -33,6 +33,7 @@ export function contextoPrueba(datos: { cuentas?: Cuenta[]; reglas?: Regla[]; ah
     pausaBotHoras: 12,
     esperaEcoMs: 0,
     ahora: () => ahora,
+    urlBase: "https://app.test",
   };
 
   return {
