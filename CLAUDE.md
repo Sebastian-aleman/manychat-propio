@@ -32,7 +32,7 @@ Reemplazo propio de ManyChat para Instagram, con la API oficial de Meta:
 ```
 app/api/webhook/instagram/route.ts     Webhook (GET verificación, POST comments + messages)
 app/api/cron/refrescar-token/          Opcional, sin programar: alerta tokens con fecha; salta los SUAT (sin caducidad)
-app/api/cron/revisar-pendientes/       Cada 15 min (lo llama n8n; no hay vercel.json): reprocesa comentarios atorados
+app/api/cron/revisar-pendientes/       Cada 15 min (lo llama n8n; vercel.json solo fija la región): reprocesa comentarios atorados
 app/login, app/auth/                   Magic link (solo ADMIN_EMAIL)
 app/panel/                             Panel: reglas, envíos, conversaciones, cuentas
 proxy.ts                               Refresca la sesión de Supabase en /panel
@@ -87,6 +87,10 @@ tests/                                 Tests con payloads de ejemplo y fixtures
 - **Tokens:** siempre cifrados; nunca en texto plano en la base ni enviados al navegador.
 - **Panel:** cada página y cada Server Action llama a `requerirAdmin()` antes de tocar datos.
   Los datos se leen con la service role (las tablas tienen RLS sin políticas).
+- **Panel rápido:** las funciones corren en `pdx1` (`vercel.json`), junto a Supabase (`us-west-2`).
+  `requerirAdmin`/`contextoPanel`/`mediaDeCuenta` usan `cache()` (una vez por petición); la lista de
+  reels de Meta se cachea 5 min (`unstable_cache`, tag `media-cuenta-<id>`) y se pinta con
+  `<Suspense>`: nunca bloquear una página esperando a Meta.
 - No inventar credenciales. Variables de entorno documentadas en `.env.example`.
 - Decisiones tomadas sin consultar: anotarlas en `DECISIONES.md` siguiendo la numeración.
 

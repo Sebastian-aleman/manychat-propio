@@ -4,7 +4,7 @@ import { cifrar } from "@/lib/cifrado";
 import { ErrorApiInstagram } from "@/lib/instagram/tipos";
 import { procesarComentarios } from "@/lib/motor/procesar-comentario";
 import { estadoToken, revisarTokens, textoEstadoToken } from "@/lib/tareas/revisar-tokens";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { contextoPrueba } from "./fixtures/contexto";
 import { CLAVE_PRUEBA, cuenta } from "./fixtures/payloads";
@@ -108,8 +108,10 @@ describe("tokens sin caducidad (SUAT)", () => {
     vi.unstubAllEnvs();
   });
 
-  it("vercel.json ya no programa el cron del token", () => {
-    expect(existsSync(join(import.meta.dirname, "..", "vercel.json"))).toBe(false);
+  it("vercel.json no programa ningún cron (solo fija la región)", () => {
+    const ruta = join(import.meta.dirname, "..", "vercel.json");
+    const config = existsSync(ruta) ? JSON.parse(readFileSync(ruta, "utf8")) : {};
+    expect(config.crons ?? []).toEqual([]);
   });
 });
 

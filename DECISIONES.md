@@ -228,3 +228,32 @@ puntos 3, 19, 21, 27 y 58.
     `curl .../me/subscribed_apps` (punto 58): la suscripción de cada cuenta se activa con el
     interruptor del panel de Meta, como indicó el dueño. Los nombres de menús de Meta se escriben
     de forma genérica porque no se pudieron verificar desde aquí.
+
+## Fase 4: panel más rápido y eliminar reglas
+
+71. **Por qué se sentía lento** (revisado en el código y en Vercel/Supabase):
+    - Las funciones de Vercel corrían en `iad1` (Virginia) y Supabase está en `us-west-2`
+      (Oregón): cada consulta cruzaba el país, y cada página hacía varias en serie.
+    - Cada navegación verificaba la sesión **3 veces** contra el servidor de Auth (`getUser()` en
+      el proxy, el layout y la página) y leía `cuentas` **2 veces** (layout y página).
+    - Reglas, nueva/editar regla y Envíos **esperaban a la API de Meta** (`GET /{ig_user_id}/media`,
+      50 publicaciones) en cada carga antes de mostrar nada.
+    - No había `loading.tsx`: al hacer clic la pantalla se quedaba igual hasta que el servidor
+      terminaba, y los botones no mostraban que estaban trabajando.
+72. **Arreglos:**
+    - `vercel.json` vuelve con `"regions": ["pdx1"]` (Portland, junto a `us-west-2`). Lo más simple:
+      no hay que mover la base. Aplica también al webhook.
+    - Sesión con `getClaims()` (valida el JWT localmente con las claves públicas cacheadas; si el
+      proyecto usa secreto simétrico, Supabase consulta al servidor igual que antes) y `cache()` de
+      React: una verificación por petición. El proxy también usa `getClaims()`.
+    - `contextoPanel` con `cache()`: una sola lectura de `cuentas` por petición.
+    - Reels de Meta en caché **5 minutos** (`unstable_cache`, tag `media-cuenta-<id>`; los errores no
+      se cachean) y pintados con `<Suspense>`: la lista de reglas y el formulario aparecen al
+      instante y las miniaturas llegan después. Botón "Actualizar reels ahora" (`updateTag`).
+    - `loading.tsx` con esqueleto, pestaña activa marcada, selector de cuenta que cambia al elegir y
+      botones que se desactivan y dicen "Guardando…", "Apagando…", etc. mientras corre la acción.
+73. **Eliminar reglas:** botón en la lista y en la página de edición, con confirmación del
+    navegador. Borra solo reglas de la cuenta actual (`cuenta_id` + `id`). Los envíos que la usaron
+    se conservan (`envios_dm.regla_id` queda null por la FK `on delete set null`). Los botones con
+    confirmación están desactivados hasta que carga el JavaScript, para que un clic temprano no borre
+    sin preguntar.

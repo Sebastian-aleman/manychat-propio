@@ -22,8 +22,10 @@ export async function proxy(request: NextRequest) {
     },
   });
 
-  const { data } = await supabase.auth.getUser();
-  if (!data.user) return NextResponse.redirect(new URL("/login", request.url));
+  // getClaims valida el JWT localmente (claves públicas cacheadas) y refresca la sesión si está
+  // por vencer; getUser haría una petición al servidor de Auth en cada navegación.
+  const { data, error } = await supabase.auth.getClaims();
+  if (error || !data?.claims) return NextResponse.redirect(new URL("/login", request.url));
   return respuesta;
 }
 

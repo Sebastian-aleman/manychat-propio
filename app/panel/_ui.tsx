@@ -32,12 +32,18 @@ const BOTONES = {
   peligro: "border border-red-200 bg-white text-red-700 hover:bg-red-50",
 } as const;
 
-export function Boton({ variante = "primario", className = "", ...props }: ComponentProps<"button"> & { variante?: keyof typeof BOTONES }) {
-  return <button className={`rounded-lg px-3 py-2 text-sm font-medium ${BOTONES[variante]} ${className}`} {...props} />;
+export type VarianteBoton = keyof typeof BOTONES;
+
+export function claseBoton(variante: VarianteBoton = "primario", className = "") {
+  return `inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-900 disabled:cursor-wait disabled:opacity-60 ${BOTONES[variante]} ${className}`;
 }
 
-export function EnlaceBoton({ variante = "primario", className = "", ...props }: ComponentProps<typeof Link> & { variante?: keyof typeof BOTONES }) {
-  return <Link className={`inline-block rounded-lg px-3 py-2 text-sm font-medium ${BOTONES[variante]} ${className}`} {...props} />;
+export function Boton({ variante = "primario", className = "", ...props }: ComponentProps<"button"> & { variante?: VarianteBoton }) {
+  return <button className={claseBoton(variante, className)} {...props} />;
+}
+
+export function EnlaceBoton({ variante = "primario", className = "", ...props }: ComponentProps<typeof Link> & { variante?: VarianteBoton }) {
+  return <Link className={claseBoton(variante, className)} {...props} />;
 }
 
 export function Campo({ etiqueta, ayuda, children }: { etiqueta: string; ayuda?: string; children: ReactNode }) {
@@ -56,6 +62,11 @@ export const claseInput =
 export function Aviso({ children, tono = "rojo" }: { children: ReactNode; tono?: "rojo" | "verde" | "ambar" }) {
   const c = { rojo: "bg-red-50 text-red-800", verde: "bg-emerald-50 text-emerald-800", ambar: "bg-amber-50 text-amber-800" }[tono];
   return <p className={`mb-4 rounded-lg p-3 text-sm ${c}`}>{children}</p>;
+}
+
+/** Bloque gris animado mientras carga algo. */
+export function Esqueleto({ className = "" }: { className?: string }) {
+  return <div aria-hidden className={`animate-pulse rounded-md bg-slate-200 ${className}`} />;
 }
 
 export function Vacio({ children }: { children: ReactNode }) {

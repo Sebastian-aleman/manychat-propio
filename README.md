@@ -302,7 +302,7 @@ correo), la app hace `POST` con:
 
 Las dos rutas exigen la cabecera `Authorization: Bearer $CRON_SECRET` (sin ella responden 401).
 
-- `/api/cron/refrescar-token`, **opcional, no está programado** (ya no hay `vercel.json`): el
+- `/api/cron/refrescar-token`, **opcional, no está programado** (`vercel.json` no tiene crons): el
   token SUAT no caduca (`cuentas.token_expira` = null), así que la ruta salta esas cuentas sin
   alertar. Solo sirve si algún día registras un token con fecha: alerta si le quedan menos de
   10 días. Con Unified Login no hay renovación automática.
@@ -333,11 +333,17 @@ curl -H "Authorization: Bearer $CRON_SECRET" https://TU-DOMINIO/api/cron/revisar
 
 ## 7. Panel
 
+> **Región:** `vercel.json` fija las funciones en `pdx1` (Oregón), la misma zona que el proyecto de
+> Supabase (`us-west-2`). Si mueves Supabase a otra región, cambia también esta línea (o el panel y
+> el webhook vuelven a hacer cada consulta cruzando el país).
+
 `https://TU-DOMINIO/panel`. Te pide tu correo y te manda un magic link (solo a `ADMIN_EMAIL`;
 ábrelo en el mismo navegador).
 
-- **Reglas:** crear, editar, activar y apagar. El reel se elige de la lista de tus
+- **Reglas:** crear, editar, activar, apagar y eliminar (pide confirmación; el historial de
+  envíos se conserva). El reel se elige de la lista de tus
   publicaciones (`GET /{ig_user_id}/media`, con miniatura y caption) o la regla queda global.
+  La lista se guarda 5 minutos; si acabas de publicar un reel, usa "Actualizar reels ahora".
 - **Envíos:** log de DMs por comentario, filtrable por reel y estado.
 - **Conversaciones:** último mensaje, estado del bot, botón para pausar/reactivar e historial.
 - **Cuentas:** estado del token, vencimiento y URL de n8n (solo lectura; se cambian con
