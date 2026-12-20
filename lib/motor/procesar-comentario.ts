@@ -1,9 +1,10 @@
 import { sinAlertas, type Alertador } from "@/lib/alertas";
-import type { Cuenta, Repositorio } from "@/lib/db/tipos";
+import type { Cuenta, NuevoContacto, Repositorio } from "@/lib/db/tipos";
 import type { EventoComentario } from "@/lib/instagram/webhook";
 import { ErrorApiInstagram, type ClienteInstagram } from "@/lib/instagram/tipos";
 import { anotarEstadoToken, clasificarError, esLimiteDeUso, proximoReintento } from "./errores";
-import { armarMensajeDm, elegirRespuestaPublica, llenarPlantilla } from "./plantilla";
+import { armarMensajeBoton, armarMensajeDm, elegirRespuestaPublica, linksDeRegla, llenarPlantilla, payloadKit } from "./plantilla";
+import type { Boton } from "@/lib/instagram/tipos";
 import { buscarRegla } from "./reglas";
 
 /** Meta solo permite la private reply hasta 7 días después del comentario. */
@@ -32,6 +33,20 @@ export type ResultadoProceso =
   | { tipo: "enviado"; reglaId: number; mensaje: string; respuestaPublica: "omitida" | "enviada" | "error" }
   | { tipo: "reintentar"; reglaId: number; error: string; proximoIntento: string; limiteDeUso: boolean }
   | { tipo: "error"; reglaId: number; error: string };
+
+/** La lista de contactos no debe tumbar un envío que ya salió. */
+export async function registrarContactoSinFallar(repo: Repositorio, c: NuevoContacto): Promise<void> {
+  try {
+    await repo.registrarContacto(c);
+  } catch (error) {
+    console.error("[contactos] no se pudo registrar", c.ig_user_id, describirError(error));
+  }
+}
+
+/** Error de parámetro inválido (código 100): Meta rechazó el formato del mensaje, no se envió nada. */
+function plantillaRechazada(error: unknown): boolean {
+  return error instanceof ErrorApiInstagram && error.status === 400 && error.codigo === 100;
+}
 
 export function describirError(error: unknown): string {
   if (error instanceof ErrorApiInstagram) {
@@ -102,7 +117,8 @@ export async function ejecutarComentario(
     return { tipo: "repetido", reglaId: regla.id };
   }
 
-  const { texto: mensaje, archivoSinLink } = armarMensajeDm(regla, evento.username, deps.urlBase);
+  const kit = armarMensajeDm(regla, evento.username, deps.urlBase);
+  const { archivoSinLink } = kit;
   if (archivoSinLink) {
     console.error(`[motor] la regla ${regla.id} tiene archivo pero falta APP_URL: el DM sale sin el link`);
     await (deps.alertar ?? sinAlertas)({
@@ -113,7 +129,7 @@ export async function ejecutarComentario(
   }
   const plantillaPublica = elegirRespuestaPublica(regla, deps.aleatorio ?? Math.random);
   const respuestaPublica = plantillaPublica
-    ? llenarPlantilla(plantillaPublica, { username: evento.username, link: regla.link })
+    ? llenarPlantilla(plantillaPublica, { username: evento.username, link: linksDeRegla(regla, deps.urlBase).link })
     : null;
   const intento = (await repo.contarEnvios(evento.commentId)) + 1;
   // Un reintento nunca manda una segunda private reply (regla 1 de Meta).
@@ -128,14 +144,39 @@ export async function ejecutarComentario(
   let errorDm: string | null = null;
   let tipoError: ReturnType<typeof clasificarError> | null = null;
   let limiteDeUso = false;
+  // Con botón: primero "Toca aquí y te lo paso"; el kit sale al tocarlo (ver lib/chatbot/kit.ts).
+  let texto = kit.texto;
+  let boton: Boton | undefined;
+  if (regla.con_boton) {
+    const b = armarMensajeBoton(regla, evento.username);
+    texto = b.texto;
+    boton = { titulo: b.boton, payload: payloadKit(regla.id, evento.commentId) };
+  }
   try {
-    const r = await cliente.enviarPrivateReply({ igUserId, commentId: evento.commentId, texto: mensaje });
+    const r = await cliente.enviarPrivateReply({ igUserId, commentId: evento.commentId, texto, boton });
     messageId = r.messageId;
   } catch (error) {
-    errorDm = describirError(error);
-    tipoError = clasificarError(error);
-    limiteDeUso = esLimiteDeUso(error);
+    if (boton && plantillaRechazada(error)) {
+      // Meta no aceptó el botón (p. ej. no admite plantillas en esa respuesta): como NO se mandó
+      // nada, se manda el kit directo en la misma (única) private reply.
+      console.warn(`[motor] regla ${regla.id}: Meta rechazó el botón (${describirError(error)}); se manda el kit directo`);
+      texto = kit.texto;
+      boton = undefined;
+      try {
+        const r = await cliente.enviarPrivateReply({ igUserId, commentId: evento.commentId, texto });
+        messageId = r.messageId;
+        error = null;
+      } catch (error2) {
+        error = error2;
+      }
+    }
+    if (error !== null) {
+      errorDm = describirError(error);
+      tipoError = clasificarError(error);
+      limiteDeUso = esLimiteDeUso(error);
+    }
   }
+  const mensaje = boton ? `${texto}\n[Botón: ${boton.titulo}]` : texto;
   await anotarEstadoToken(deps, tipoError ? { tipo: tipoError, mensaje: errorDm! } : null);
 
   // 7. Respuesta pública opcional (solo si el DM salió).
@@ -173,6 +214,17 @@ export async function ejecutarComentario(
 
   if (!errorDm) {
     await repo.marcarComentario(evento.commentId, "enviado", regla.id);
+    if (evento.autorId) {
+      await registrarContactoSinFallar(repo, {
+        cuenta_id: cuenta.id,
+        ig_user_id: evento.autorId,
+        username: evento.username,
+        origen: "comentario",
+        regla_id: regla.id,
+        media_id: evento.mediaId,
+        fecha: ahora.toISOString(),
+      });
+    }
     return { tipo: "enviado", reglaId: regla.id, mensaje, respuestaPublica: estadoPublica };
   }
 

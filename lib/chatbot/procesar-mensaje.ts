@@ -4,6 +4,10 @@ import type { EventoMensaje } from "@/lib/instagram/webhook";
 import type { ClienteInstagram } from "@/lib/instagram/tipos";
 import { describirError } from "@/lib/motor/procesar-comentario";
 import type { ClienteN8n, PeticionN8n } from "@/lib/n8n";
+import { buscarReglaMensaje } from "@/lib/motor/reglas";
+import { leerPayloadKit } from "@/lib/motor/plantilla";
+import { registrarContactoSinFallar } from "@/lib/motor/procesar-comentario";
+import { entregarKit, enviarPorRegla, extraerEmail, type ResultadoRegla } from "./reglas-mensaje";
 
 /** Ventana estándar de mensajería: solo se responde dentro de las 24 h del último mensaje del usuario. */
 export const VENTANA_24H_MS = 24 * 60 * 60 * 1000;
@@ -23,6 +27,8 @@ export interface DependenciasChatbot {
   pausaBotHoras: number;
   /** Espera antes de re-chequear un eco no reconocido (la app pudo no haber guardado aún el envío). */
   esperaEcoMs?: number;
+  /** Base pública para los links de las reglas (APP_URL). */
+  urlBase?: string | null;
 }
 
 export type ResultadoMensaje =
@@ -34,7 +40,8 @@ export type ResultadoMensaje =
   | { tipo: "fuera_de_ventana" }
   | { tipo: "error_n8n"; error: string }
   | { tipo: "error_envio"; error: string }
-  | { tipo: "respondido"; texto: string; pausado: boolean };
+  | { tipo: "respondido"; texto: string; pausado: boolean }
+  | ResultadoRegla;
 
 const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -192,6 +199,52 @@ async function responderEntrante(
     return { tipo: "sin_respuesta", motivo } as const;
   };
 
+  // Lista de contactos: quien escribe queda guardado (y su correo, si lo manda).
+  await registrarContactoSinFallar(repo, {
+    cuenta_id: cuenta.id,
+    ig_user_id: remitente,
+    username: conv.username,
+    origen: evento.historia ? "historia" : "dm",
+    regla_id: null,
+    media_id: null,
+    fecha,
+  });
+  const email = extraerEmail(evento.texto);
+  if (email) {
+    await repo.guardarEmailContacto(cuenta.id, remitente, email, fecha).catch((e) => console.error("[contactos] email", describirError(e)));
+  }
+
+  // Tocó el botón de una regla: se entrega el kit (aunque el bot esté pausado: lo pidió la persona).
+  const kit = leerPayloadKit(evento.payload);
+  if (kit) {
+    const r = await entregarKit(deps, conv, kit, evento);
+    await repo.actualizarMensaje(idEntrante, { estado: r.estado === "error" ? "error" : "respondido", error: r.error ?? null });
+    return r;
+  }
+
+  // Reglas por DM, respuesta a historia o mención en historia (antes que n8n).
+  if (conv.bot_activo && !pausado(conv, ahora())) {
+    const disparador = evento.historia === "mencion" ? "historia_mencion" : evento.historia === "respuesta" ? "historia_respuesta" : "dm";
+    const regla = buscarReglaMensaje(await repo.reglasActivas(cuenta.id), disparador, evento.texto);
+    const repetida = regla && regla.no_repetir !== false && (await repo.yaRecibioRegla(cuenta.id, regla.id, remitente));
+    if (regla && !repetida) {
+      const r = await enviarPorRegla(deps, conv, regla);
+      if (r.estado === "enviado") {
+        await registrarContactoSinFallar(repo, {
+          cuenta_id: cuenta.id,
+          ig_user_id: remitente,
+          username: conv.username,
+          origen: evento.historia ? "historia" : "dm",
+          regla_id: regla.id,
+          media_id: null,
+          fecha,
+        });
+      }
+      await repo.actualizarMensaje(idEntrante, { estado: r.estado === "error" ? "error" : "respondido", error: r.error ?? null });
+      return r;
+    }
+  }
+
   // 2. ¿Le toca al bot?
   if (!evento.texto) return sinRespuesta("sin_texto");
   if (!conv.bot_activo) return sinRespuesta("bot_inactivo");
@@ -210,8 +263,8 @@ async function responderEntrante(
     texto: evento.texto,
     mid: evento.mid,
     fecha,
-    // Para n8n lo que escribiste desde el panel también es "manual" (el contrato no cambia).
-    historial: historial.map((m) => ({ direccion: m.direccion, origen: m.origen === "panel" ? "manual" : m.origen, texto: m.texto, fecha: m.fecha })),
+    // Para n8n: lo escrito desde el panel es "manual" y lo que mandó una regla es "bot" (el contrato no cambia).
+    historial: historial.map((m) => ({ direccion: m.direccion, origen: m.origen === "panel" ? "manual" : m.origen === "regla" ? "bot" : m.origen, texto: m.texto, fecha: m.fecha })),
   };
 
   let respuesta: string;

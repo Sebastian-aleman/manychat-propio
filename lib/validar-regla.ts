@@ -1,5 +1,6 @@
 import { contienePalabraClave, normalizarFlexible } from "@/lib/motor/normalizar";
-import { clavesDe } from "@/lib/motor/reglas";
+import type { Disparador } from "@/lib/db/tipos";
+import { clavesDe, disparadoresDe } from "@/lib/motor/reglas";
 
 /**
  * Validaciones de una regla que comparten el editor (en vivo, en el navegador) y el servidor
@@ -86,6 +87,7 @@ export interface ReglaComparable {
   palabra_clave: string;
   /** Sinónimos; si faltan, solo palabra_clave. */
   palabras_clave?: string[] | null;
+  disparadores?: Disparador[] | null;
   reel_id: string | null;
   activa: boolean;
 }
@@ -109,6 +111,29 @@ export function revisarChoques(candidata: ReglaComparable, otras: ReglaComparabl
 
   for (const otra of otras) {
     if (!otra.activa || (candidata.id !== null && otra.id === candidata.id)) continue;
+    // Solo chocan si comparten disparador. Por DM o historia el reel no cuenta.
+    const comunes = disparadoresDe(candidata).filter((d) => disparadoresDe(otra).includes(d));
+    if (!comunes.length) continue;
+    if (!comunes.includes("comentario")) {
+      if (comunes.length === 1 && comunes[0] === "historia_mencion") {
+        problemas.push({
+          campo: "palabra_clave",
+          nivel: "aviso",
+          texto: `La regla ${nombre(otra)} también responde a menciones en historias: ${ganaSobre(candidata, otra) ? "ganaría esta" : `ganaría ${nombre(otra)}`} (la más antigua).`,
+        });
+        continue;
+      }
+      const clavesOtraMsj = clavesDe(otra).map(normalizarFlexible).filter(Boolean);
+      const igualesMsj = claves.filter((c) => clavesOtraMsj.includes(c));
+      if (igualesMsj.length) {
+        problemas.push({
+          campo: "palabra_clave",
+          nivel: "error",
+          texto: `La regla activa ${nombre(otra)} ya responde a ${igualesMsj.map((c) => `"${c}"`).join(", ")} por DM o historia. Apágala o cambia la palabra.`,
+        });
+      }
+      continue;
+    }
     // Solo chocan si las dos pueden aplicar al mismo reel.
     const compartenReel = mismoAlcance(candidata, otra) || esGlobal(candidata) || esGlobal(otra);
     if (!compartenReel) continue;

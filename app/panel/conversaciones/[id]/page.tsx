@@ -11,7 +11,7 @@ import { BotonBot, InsigniaBot } from "../estado-bot";
 import { BotonEnviar } from "../../_cliente";
 import { Aviso, EnlaceBoton, Insignia, Titulo, Vacio, claseInput } from "../../_ui";
 
-const ORIGEN = { usuario: "", bot: "Bot", manual: "Tú (desde Instagram)", panel: "Tú (desde el panel)" } as const;
+const ORIGEN = { usuario: "", bot: "Bot", regla: "Regla", manual: "Tú (desde Instagram)", panel: "Tú (desde el panel)" } as const;
 
 export default async function Conversacion({
   params,

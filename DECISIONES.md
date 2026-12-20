@@ -367,3 +367,43 @@ puntos 3, 19, 21, 27 y 58.
 100. **Reconectar una cuenta que ya existe** solo cambia token, username y página: conserva
      nombre, n8n, activa y todos sus datos (reglas, envíos, conversaciones van por `cuenta_id`).
 
+## Fase 9 (mejoras, fase 4): funciones nuevas
+
+101. **Links rastreables `/r/<código>`** guardados por regla (`reglas.codigo`, único, minúsculas,
+     números y guiones). Se sugiere a partir de la primera palabra clave y, si está ocupado, se le
+     agrega un número. La ruta busca la regla en el momento: si cambias el link, los DMs viejos
+     llevan al nuevo; si se borra la regla, el link da 404. Solo redirige a http(s). Los clics de
+     robots (user agent vacío o de vista previa: facebookexternalhit, WhatsApp, bots) no cuentan.
+     No se guarda IP ni user agent del clic (no hacen falta para contar).
+102. **Botón antes del kit = button template con postback** en la private reply. Meta documenta
+     plantillas en `POST /{IG_ID}/messages`, pero no está confirmado que se acepten con
+     `recipient.comment_id`. Si Meta responde 400 / código 100, se manda el kit como texto en la
+     misma private reply (sigue siendo una sola por comentario porque la primera falló). El kit se
+     entrega como mensaje normal: tocar el botón es un mensaje de la persona y abre las 24 h.
+103. **Payload del botón** `kit:<reglaId>:<commentId|dm>`. Si la regla se borra o se apaga
+     después, el toque no entrega nada (`sin_regla`). Se entrega una vez por persona, regla y
+     comentario (se revisa `envios_dm` tipo `kit`).
+104. **Pedir que siga la cuenta** con `is_user_follow_business` (API de perfil). Instagram no
+     avisa cuando alguien empieza a seguir, así que se le pide volver a tocar el botón (el mensaje
+     lleva el mismo botón). Si el campo no viene (null), se entrega igual: no se puede saber.
+105. **Disparadores por DM/historia** como un mensaje normal dentro de las 24 h, antes de n8n.
+     Respuesta a historia = `message.reply_to.story`; mención = adjunto `story_mention` (formato
+     de la documentación de mensajería; falta confirmarlo con Unified Login). Respetan la pausa
+     del bot (si contestaste a mano, la regla tampoco interrumpe); el toque del botón no, porque
+     la persona lo pidió.
+106. **Contactos por `(cuenta, ig_user_id)`.** Se asume que el `from.id` de un comentario es el
+     mismo IGSID que llega por DM; si no lo es, la misma persona aparece dos veces. La regla y el
+     reel de origen son los del primer contacto con regla (si primero escribió sin regla, se
+     completan después).
+107. **Correo**: la primera dirección con formato de correo en el texto de un DM, en minúsculas; un
+     correo nuevo reemplaza al anterior. No se valida que exista.
+108. **CSV** con BOM, coma y CRLF para que Excel lea acentos; los valores que empiezan con `=`,
+     `+`, `-` o `@` llevan `'` delante para que la hoja no los ejecute como fórmula. Máximo 50 000
+     filas por descarga.
+109. **Estadísticas calculadas en la app** (no en SQL) leyendo hasta 20 000 filas por tabla del
+     periodo; si se llega al tope, la página lo avisa. "Detectados" = comentarios que
+     coincidieron con una regla; "errores" cuenta intentos fallidos (cada reintento cuenta). Los
+     días se agrupan en `ZONA_HORARIA` (UTC si falta).
+110. **Modo prueba** con un formulario GET que corre las mismas funciones del motor
+     (`buscarRegla`, `armarMensajeDm`…) sobre las reglas guardadas. No revisa "no repetir" contra
+     la base ni la ventana de 7 días/24 h (solo las explica): es para ver el texto y qué regla gana.

@@ -31,6 +31,12 @@ describe("formulario de regla", () => {
       no_repetir: false,
       reel_id: null,
       activa: true,
+      disparadores: ["comentario"],
+      con_boton: false,
+      boton_mensaje: null,
+      boton_texto: null,
+      pedir_seguir: false,
+      codigo: null,
     });
   });
   it("sinónimos separados por coma y variantes de respuesta pública por línea", () => {

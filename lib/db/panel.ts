@@ -1,6 +1,7 @@
+import type { FilaClic, FilaComentario, FilaEnvio } from "@/lib/estadisticas";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { DatosArchivo } from "@/lib/archivos";
-import type { Conversacion, Mensaje, Regla } from "./tipos";
+import type { Conversacion, Disparador, Mensaje, Regla } from "./tipos";
 
 /** Consultas del panel (service role). Llamar SOLO después de requerirAdmin(). */
 
@@ -47,6 +48,13 @@ export interface DatosRegla {
   respuesta_publica: string | null;
   respuestas_publicas: string[];
   no_repetir: boolean;
+  disparadores: Disparador[];
+  con_boton: boolean;
+  boton_mensaje: string | null;
+  boton_texto: string | null;
+  pedir_seguir: boolean;
+  /** null = se genera al guardar a partir de la palabra clave. */
+  codigo: string | null;
   activa: boolean;
 }
 
@@ -72,7 +80,7 @@ export async function listarCuentas(db: SupabaseClient): Promise<CuentaPanel[]> 
 
 // --- reglas ---
 const COLUMNAS_REGLA =
-  "id, cuenta_id, reel_id, palabra_clave, palabras_clave, mensaje, link, respuesta_publica, respuestas_publicas, no_repetir, activa, archivo_ruta, archivo_nombre, archivo_tipo, archivo_tamano, archivo_token";
+  "id, cuenta_id, reel_id, palabra_clave, palabras_clave, mensaje, link, respuesta_publica, respuestas_publicas, no_repetir, disparadores, con_boton, boton_mensaje, boton_texto, pedir_seguir, codigo, activa, archivo_ruta, archivo_nombre, archivo_tipo, archivo_tamano, archivo_token";
 
 /** Regla con todos los datos del archivo (solo en el panel; la ruta del bucket no sale del servidor salvo aquí). */
 export type ReglaPanel = Regla & DatosArchivo;
@@ -193,4 +201,68 @@ export async function cambiarBot(db: SupabaseClient, cuentaId: number, id: numbe
       .eq("cuenta_id", cuentaId)
       .eq("id", id),
   );
+}
+
+// --- estadísticas ---
+/** Máximo de filas por tabla que se leen para las estadísticas de un periodo. */
+export const MAX_FILAS_ESTADISTICAS = 20_000;
+
+export async function datosEstadisticas(
+  db: SupabaseClient,
+  cuentaId: number,
+  desde: Date,
+): Promise<{ comentarios: FilaComentario[]; envios: FilaEnvio[]; clics: FilaClic[]; recortado: boolean }> {
+  const iso = desde.toISOString();
+  const [comentarios, envios, clics] = await Promise.all([
+    db
+      .from("comentarios_procesados")
+      .select("media_id, regla_id, resultado, creado_en")
+      .eq("cuenta_id", cuentaId)
+      .gte("creado_en", iso)
+      .not("regla_id", "is", null)
+      .limit(MAX_FILAS_ESTADISTICAS),
+    db
+      .from("envios_dm")
+      .select("regla_id, media_id, estado, respuesta_publica_estado, creado_en")
+      .eq("cuenta_id", cuentaId)
+      .gte("creado_en", iso)
+      .limit(MAX_FILAS_ESTADISTICAS),
+    db.from("clics").select("regla_id, creado_en").eq("cuenta_id", cuentaId).gte("creado_en", iso).limit(MAX_FILAS_ESTADISTICAS),
+  ]);
+  const c = revisar("estadisticas.comentarios", comentarios) as FilaComentario[];
+  const e = revisar("estadisticas.envios", envios) as FilaEnvio[];
+  const k = revisar("estadisticas.clics", clics) as FilaClic[];
+  return { comentarios: c, envios: e, clics: k, recortado: [c, e, k].some((l) => l.length >= MAX_FILAS_ESTADISTICAS) };
+}
+
+// --- contactos ---
+export interface ContactoPanel {
+  id: number;
+  ig_user_id: string;
+  username: string | null;
+  origen: "comentario" | "dm" | "historia";
+  regla_id: number | null;
+  media_id: string | null;
+  email: string | null;
+  email_en: string | null;
+  primer_contacto_en: string;
+  ultimo_contacto_en: string;
+}
+
+const COLUMNAS_CONTACTO = "id, ig_user_id, username, origen, regla_id, media_id, email, email_en, primer_contacto_en, ultimo_contacto_en";
+export const MAX_CONTACTOS_CSV = 50_000;
+
+export async function listarContactos(
+  db: SupabaseClient,
+  cuentaId: number,
+  filtro: { buscar?: string | null; soloConEmail?: boolean; limite?: number } = {},
+): Promise<ContactoPanel[]> {
+  let q = db.from("contactos").select(COLUMNAS_CONTACTO).eq("cuenta_id", cuentaId);
+  const buscar = filtro.buscar?.trim().replace(/[%,()*\\]/g, "");
+  if (buscar) q = q.or(`username.ilike.%${buscar}%,email.ilike.%${buscar}%`);
+  if (filtro.soloConEmail) q = q.not("email", "is", null);
+  return revisar(
+    "listarContactos",
+    await q.order("ultimo_contacto_en", { ascending: false }).limit(filtro.limite ?? 200),
+  ) as ContactoPanel[];
 }

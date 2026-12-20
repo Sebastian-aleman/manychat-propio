@@ -51,8 +51,14 @@ export interface ItemMensajeria {
     is_echo?: boolean;
     is_deleted?: boolean;
     is_unsupported?: boolean;
-    attachments?: unknown[];
+    attachments?: Array<{ type?: string; payload?: { url?: string } }>;
+    /** Respuesta rápida (quick reply) que tocó la persona. */
+    quick_reply?: { payload?: string };
+    /** Respuesta a una historia de la cuenta. */
+    reply_to?: { mid?: string; story?: { id?: string; url?: string } };
   };
+  /** Botón postback que tocó la persona (campo messaging_postbacks). */
+  postback?: { mid?: string; title?: string; payload?: string };
 }
 
 export interface PayloadWebhook {
@@ -121,6 +127,10 @@ export interface EventoMensaje {
   esEco: boolean;
   tieneAdjuntos: boolean;
   fecha: Date | null;
+  /** Payload de un botón (postback) o de una respuesta rápida. null si es un mensaje normal. */
+  payload: string | null;
+  /** respuesta = respondió a una historia; mencion = te mencionó en su historia. */
+  historia: "respuesta" | "mencion" | null;
 }
 
 /** Extrae los mensajes (incluidos ecos) de entry.messaging. Ignora lecturas, reacciones, borrados, etc. */
@@ -131,20 +141,40 @@ export function extraerMensajes(payload: PayloadWebhook): EventoMensaje[] {
   for (const entry of payload.entry) {
     const items: ItemMensajeria[] = [
       ...(entry?.messaging ?? []),
-      ...(entry?.changes ?? []).filter((c) => c?.field === "messages").map((c) => (c.value ?? {}) as ItemMensajeria),
+      ...(entry?.changes ?? [])
+        .filter((c) => c?.field === "messages" || c?.field === "messaging_postbacks")
+        .map((c) => (c.value ?? {}) as ItemMensajeria),
     ];
     for (const item of items) {
+      const fecha = aFecha(item?.timestamp) ?? aFecha(entry.time);
+      const base = { cuentaId: entry.id ?? null, remitenteId: item?.sender?.id ?? null, destinatarioId: item?.recipient?.id ?? null };
+      // Botón tocado (messaging_postbacks): no trae message.
+      if (item?.postback?.payload) {
+        eventos.push({
+          ...base,
+          mid: String(item.postback.mid ?? `postback:${base.remitenteId}:${item.timestamp ?? entry.time ?? ""}:${item.postback.payload}`),
+          texto: item.postback.title ?? null,
+          esEco: false,
+          tieneAdjuntos: false,
+          fecha,
+          payload: item.postback.payload,
+          historia: null,
+        });
+        continue;
+      }
       const m = item?.message;
       if (!m?.mid || m.is_deleted || m.is_unsupported) continue;
+      const adjuntos = Array.isArray(m.attachments) ? m.attachments : [];
+      const mencion = adjuntos.some((a) => a?.type === "story_mention");
       eventos.push({
-        cuentaId: entry.id ?? null,
-        remitenteId: item.sender?.id ?? null,
-        destinatarioId: item.recipient?.id ?? null,
+        ...base,
         mid: String(m.mid),
         texto: typeof m.text === "string" && m.text.trim() !== "" ? m.text : null,
         esEco: m.is_echo === true,
-        tieneAdjuntos: Array.isArray(m.attachments) && m.attachments.length > 0,
-        fecha: aFecha(item.timestamp) ?? aFecha(entry.time),
+        tieneAdjuntos: adjuntos.length > 0,
+        fecha,
+        payload: m.quick_reply?.payload ?? null,
+        historia: mencion ? "mencion" : m.reply_to?.story ? "respuesta" : null,
       });
     }
   }

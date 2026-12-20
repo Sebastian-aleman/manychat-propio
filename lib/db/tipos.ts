@@ -45,9 +45,8 @@ export interface Regla {
   boton_mensaje?: string | null;
   /** Pedir que siga la cuenta antes de entregar el kit (solo con botón). */
   pedir_seguir?: boolean | null;
-  /** Códigos de los links rastreables /r/<codigo>. */
-  codigo_link?: string | null;
-  codigo_archivo?: string | null;
+  /** Código del link rastreable: /r/<codigo> (link) y /r/<codigo>/archivo (archivo). */
+  codigo?: string | null;
 }
 
 export type ResultadoComentario =
@@ -145,7 +144,7 @@ export interface NuevoMensaje {
   mid: string | null;
   direccion: "entrante" | "saliente";
   /** manual = escrito por ti desde Instagram; panel = escrito por ti desde el panel. */
-  origen: "usuario" | "bot" | "manual" | "panel";
+  origen: "usuario" | "bot" | "manual" | "panel" | "regla";
   texto: string | null;
   estado: EstadoMensaje;
   error?: string | null;
@@ -155,6 +154,16 @@ export interface NuevoMensaje {
 export interface Mensaje extends NuevoMensaje {
   id: number;
   creado_en: string;
+}
+
+export interface NuevoContacto {
+  cuenta_id: number;
+  ig_user_id: string;
+  username: string | null;
+  origen: "comentario" | "dm" | "historia";
+  regla_id: number | null;
+  media_id: string | null;
+  fecha: string;
 }
 
 /** Acceso a datos. Implementación real en ./supabase.ts; en tests, ./memoria.ts. */
@@ -215,4 +224,14 @@ export interface Repositorio {
    * y como respaldo el mismo texto enviado por la app desde `desde`.
    */
   esEnvioDeLaApp(cuentaId: number, eco: { mid: string; texto: string | null; desde: Date }): Promise<boolean>;
+
+  // --- contactos ---
+  /** Crea el contacto (con la regla/reel de origen) o, si ya existía, actualiza username y último contacto. */
+  registrarContacto(c: NuevoContacto): Promise<void>;
+  guardarEmailContacto(cuentaId: number, igUserId: string, email: string, fecha: string): Promise<void>;
+
+  // --- botón antes del kit ---
+  obtenerRegla(cuentaId: number, id: number): Promise<Regla | null>;
+  /** ¿Ya se entregó el kit de este comentario/regla a esta persona? */
+  kitEntregado(cuentaId: number, reglaId: number, igUserId: string, commentId: string | null): Promise<boolean>;
 }

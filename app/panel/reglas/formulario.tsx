@@ -1,11 +1,14 @@
 import { Suspense } from "react";
 import { ACEPTAR_ARCHIVOS, MAX_BYTES_ARCHIVO, formatoTamano } from "@/lib/archivos";
 import type { ReglaPanel } from "@/lib/db/panel";
-import { variantesPublicas } from "@/lib/motor/plantilla";
-import { clavesDe } from "@/lib/motor/reglas";
+import { urlBasePublica } from "@/lib/config";
+import { DISPARADORES } from "@/lib/formulario-regla";
+import { BOTON_POR_DEFECTO, MAX_TEXTO_BOTON, MENSAJE_BOTON_POR_DEFECTO, variantesPublicas } from "@/lib/motor/plantilla";
+import { clavesDe, disparadoresDe } from "@/lib/motor/reglas";
 import { guardarRegla } from "./acciones";
 import { SelectorReel, SelectorReelCargando } from "./reels";
 import { RevisionRegla } from "./revision";
+import { VistaPreviaDm } from "./vista-previa";
 import { BotonEnviar, CampoArchivo } from "../_cliente";
 import { Campo, EnlaceBoton, claseInput } from "../_ui";
 
@@ -26,6 +29,8 @@ export function FormularioRegla({
     regla?.archivo_token && regla.archivo_nombre
       ? { nombre: regla.archivo_nombre, tamano: formatoTamano(regla.archivo_tamano), url: `/archivo/${regla.archivo_token}` }
       : null;
+  const disparadores = regla ? disparadoresDe(regla) : ["comentario"];
+  const urlBase = urlBasePublica();
 
   return (
     <form action={guardarRegla} className="flex flex-col gap-5">
@@ -43,6 +48,24 @@ export function FormularioRegla({
           placeholder="guia, guía gratis, pdf"
         />
       </Campo>
+
+      <fieldset className="flex flex-col gap-2">
+        <legend className="mb-1 text-sm font-medium">¿Cuándo se dispara?</legend>
+        <input type="hidden" name="disparadores_en_form" value="1" />
+        {DISPARADORES.map((d) => (
+          <label key={d.valor} className="flex items-start gap-2 text-sm">
+            <input type="checkbox" name="disparadores" value={d.valor} defaultChecked={disparadores.includes(d.valor)} className="mt-0.5 h-4 w-4" />
+            <span>
+              {d.nombre}
+              <span className="block text-xs text-slate-500">{d.ayuda}</span>
+            </span>
+          </label>
+        ))}
+        <span className="text-xs text-slate-500">
+          Por DM e historias se responde con un mensaje normal (dentro de las 24 h que da Instagram) y el reel elegido abajo no
+          cuenta. Si la regla solo responde a menciones, la palabra clave se ignora.
+        </span>
+      </fieldset>
 
       <Campo
         etiqueta="Mensaje del DM"
@@ -77,6 +100,35 @@ export function FormularioRegla({
         />
       </Campo>
 
+      <fieldset className="flex flex-col gap-3 rounded-xl border border-slate-200 p-4">
+        <legend className="px-1 text-sm font-medium">Botón antes del mensaje (opcional)</legend>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" name="con_boton" defaultChecked={regla?.con_boton ?? false} className="mt-0.5 h-4 w-4" />
+          <span>
+            Mandar primero un mensaje con botón y entregar el mensaje de arriba cuando la persona lo toque
+            <span className="block text-xs text-slate-500">
+              Como en ManyChat. Si Instagram rechaza el botón, se manda el mensaje directo para no perder el envío.
+            </span>
+          </span>
+        </label>
+        <Campo etiqueta="Texto antes del botón" ayuda="Admite {username}.">
+          <textarea name="boton_mensaje" rows={2} maxLength={640} defaultValue={regla?.boton_mensaje ?? ""} className={claseInput} placeholder={MENSAJE_BOTON_POR_DEFECTO} />
+        </Campo>
+        <Campo etiqueta="Texto del botón" ayuda={`Máximo ${MAX_TEXTO_BOTON} caracteres.`}>
+          <input name="boton_texto" maxLength={MAX_TEXTO_BOTON} defaultValue={regla?.boton_texto ?? ""} className={claseInput} placeholder={BOTON_POR_DEFECTO} />
+        </Campo>
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" name="pedir_seguir" defaultChecked={regla?.pedir_seguir ?? false} className="mt-0.5 h-4 w-4" />
+          <span>
+            Pedir que siga la cuenta antes de entregar
+            <span className="block text-xs text-slate-500">
+              Al tocar el botón se consulta a Instagram si ya te sigue. Si no, se le pide que te siga y vuelva a tocar el botón. Si
+              Instagram no dice si te sigue, se entrega igual.
+            </span>
+          </span>
+        </label>
+      </fieldset>
+
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" name="no_repetir" defaultChecked={regla?.no_repetir ?? true} className="mt-0.5 h-4 w-4" />
         <span>
@@ -98,14 +150,36 @@ export function FormularioRegla({
         </Suspense>
       </fieldset>
 
+      <Campo
+        etiqueta="Código del link rastreable"
+        ayuda={`El {link} y el {archivo} del DM salen como ${urlBase ?? "https://tu-app"}/r/<código> (y /r/<código>/archivo) y cuentan clics. Déjalo vacío para usar uno a partir de la palabra clave. Minúsculas, números y guiones.`}
+      >
+        <input
+          name="codigo"
+          defaultValue={regla?.codigo ?? ""}
+          pattern="[a-zA-Z0-9][a-zA-Z0-9\-]{0,39}"
+          maxLength={40}
+          className={claseCampo}
+          placeholder={regla ? "" : "pie"}
+        />
+      </Campo>
+
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" name="activa" defaultChecked={regla?.activa ?? true} className="h-4 w-4" />
         Regla activa
       </label>
 
+      <VistaPreviaDm
+        urlBase={urlBase}
+        codigoActual={regla?.codigo ?? null}
+        archivoActual={regla?.archivo_token && regla.archivo_nombre ? { nombre: regla.archivo_nombre, token: regla.archivo_token } : null}
+      />
+
       <RevisionRegla
         id={regla?.id ?? null}
-        otras={otras.filter((o) => o.id !== regla?.id).map(({ id, palabra_clave, palabras_clave, reel_id, activa }) => ({ id, palabra_clave, palabras_clave, reel_id, activa }))}
+        otras={otras
+          .filter((o) => o.id !== regla?.id)
+          .map(({ id, palabra_clave, palabras_clave, reel_id, activa, disparadores }) => ({ id, palabra_clave, palabras_clave, reel_id, activa, disparadores }))}
         tieneArchivoActual={Boolean(regla?.archivo_token)}
       />
 

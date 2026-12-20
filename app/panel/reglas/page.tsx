@@ -3,12 +3,14 @@ import { requerirAdmin } from "@/lib/auth";
 import { type ReglaPanel, listarReglas } from "@/lib/db/panel";
 import { contextoPanel, recortar } from "@/lib/panel";
 import { variantesPublicas } from "@/lib/motor/plantilla";
-import { clavesDe } from "@/lib/motor/reglas";
+import { clavesDe, disparadoresDe } from "@/lib/motor/reglas";
 import { revisarChoques, revisarContenido } from "@/lib/validar-regla";
 import { actualizarReels, alternarRegla, eliminarRegla } from "./acciones";
 import { DescripcionReel, MiniaturaRegla } from "./reels";
 import { BotonEnviar } from "../_cliente";
 import { Aviso, EnlaceBoton, Esqueleto, Insignia, Tarjeta, Titulo, Vacio } from "../_ui";
+
+const NOMBRE_DISPARADOR: Record<string, string> = { dm: "por DM", historia_respuesta: "resp. a historia", historia_mencion: "mención" };
 
 const AVISOS: Record<string, string> = { guardada: "Regla guardada.", eliminada: "Regla eliminada." };
 
@@ -21,7 +23,18 @@ export default async function Reglas({ searchParams }: { searchParams: Promise<{
 
   return (
     <>
-      <Titulo accion={<EnlaceBoton href="/panel/reglas/nueva">Nueva regla</EnlaceBoton>}>Reglas</Titulo>
+      <Titulo
+        accion={
+          <div className="flex gap-2">
+            <EnlaceBoton href="/panel/reglas/probar" variante="secundario">
+              Modo prueba
+            </EnlaceBoton>
+            <EnlaceBoton href="/panel/reglas/nueva">Nueva regla</EnlaceBoton>
+          </div>
+        }
+      >
+        Reglas
+      </Titulo>
       {ok && <Aviso tono="verde">{AVISOS[ok] ?? "Listo."}</Aviso>}
       {aviso && <Aviso tono="ambar">{aviso}</Aviso>}
       {error && <Aviso>{error}</Aviso>}
@@ -55,7 +68,7 @@ function TarjetaRegla({ regla: r, reglas, cuentaId }: { regla: ReglaPanel; regla
         </div>
         <div className="min-w-0 flex-1">
           <div className="mb-1 flex flex-wrap items-center gap-2">
-            {clavesDe(r).map((c) => (
+            {(disparadoresDe(r).length === 1 && disparadoresDe(r)[0] === "historia_mencion" ? [] : clavesDe(r)).map((c) => (
               <Insignia key={c} tono="azul">
                 {c}
               </Insignia>
@@ -64,6 +77,14 @@ function TarjetaRegla({ regla: r, reglas, cuentaId }: { regla: ReglaPanel; regla
             {variantesPublicas(r).length > 0 && (
               <Insignia>+ respuesta pública{variantesPublicas(r).length > 1 ? ` (${variantesPublicas(r).length} variantes)` : ""}</Insignia>
             )}
+            {disparadoresDe(r)
+              .filter((d) => d !== "comentario")
+              .map((d) => (
+                <Insignia key={d}>{NOMBRE_DISPARADOR[d]}</Insignia>
+              ))}
+            {!disparadoresDe(r).includes("comentario") && <Insignia tono="gris">sin comentarios</Insignia>}
+            {r.con_boton && <Insignia>botón{r.pedir_seguir ? " + seguir" : ""}</Insignia>}
+            {r.codigo && <Insignia tono="gris">/r/{r.codigo}</Insignia>}
             {r.no_repetir === false && <Insignia tono="ambar">repite</Insignia>}
             {problemas.length > 0 && <Insignia tono={hayError ? "rojo" : "ambar"}>{hayError ? "⚠ Revisar" : "Aviso"}</Insignia>}
             {r.archivo_nombre && (

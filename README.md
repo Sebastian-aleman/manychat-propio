@@ -173,7 +173,8 @@ Mientras la app esté en modo desarrollo, Meta solo manda webhooks de cuentas co
    - **Token de verificación:** el mismo `IG_VERIFY_TOKEN`
    - Verifica y guarda. Meta hace un `GET` con `hub.challenge`; la app lo devuelve si el token
      coincide (si no, responde 403).
-3. Suscribe los campos **`comments`** y **`messages`**. No hay campo `message_echoes` para
+3. Suscribe los campos **`comments`**, **`messages`** y **`messaging_postbacks`** (este último
+   solo hace falta si usas reglas con botón: es por donde llega el toque del botón). No hay campo `message_echoes` para
    suscribirse: los mensajes que mandas a mano desde Instagram llegan dentro de `messages` con
    `is_echo: true`, y así la app detecta que contestaste tú y pausa el bot (ver
    [DECISIONES 69](./DECISIONES.md); hay que confirmarlo en la primera prueba real).
@@ -429,6 +430,32 @@ curl -H "Authorization: Bearer $CRON_SECRET" https://TU-DOMINIO/api/cron/revisar
 - **No repetir** (activado por defecto): si la persona ya recibió esa regla por otro comentario,
   no se le manda otra vez (el comentario queda como `repetido`).
 - **Respuesta pública con variantes:** una por línea; en cada comentario se elige una al azar.
+- **Disparadores** (casillas en el editor): comentario en un reel (por defecto), **palabra clave
+  por DM**, **respuesta a una historia** y **mención en una historia**. Por DM e historias se
+  contesta con un mensaje normal (la persona acaba de escribir, así que se está dentro de las
+  24 h) y el reel de la regla no cuenta. Una regla de menciones no lleva palabra clave: si hay
+  varias, gana la más antigua. Si un DM no coincide con ninguna regla, va a n8n como siempre; si
+  el bot de esa conversación está pausado o apagado, las reglas por DM tampoco responden.
+- **Botón antes del kit** (opcional por regla): primero sale un mensaje con un botón ("Envíamelo",
+  editable, 20 caracteres) y el mensaje de la regla (el kit) se entrega cuando la persona lo toca,
+  una sola vez por persona y comentario. Si Instagram rechaza el botón en la respuesta al
+  comentario, se manda el kit directo para no perder el envío. Necesita el campo de webhook
+  `messaging_postbacks` (2.5).
+  - **Pedir que siga la cuenta:** al tocar el botón se consulta a Instagram si la persona ya te
+    sigue (`is_user_follow_business` de la API de perfil). Si no te sigue, se le pide que te siga
+    y vuelva a tocar el botón. Instagram **no avisa** cuando alguien empieza a seguirte, por eso
+    hay que tocar otra vez. Si Instagram no responde si te sigue, se entrega igual (mejor
+    entregar de más que dejar a alguien sin su kit).
+- **Links rastreables:** cada regla tiene un código (se sugiere a partir de la palabra clave;
+  editable). En el DM, `{link}` sale como `https://TU-DOMINIO/r/<código>` y `{archivo}` como
+  `https://TU-DOMINIO/r/<código>/archivo`; redirigen al link o al archivo real y cuentan el clic
+  (no cuentan los robots de vista previa de Instagram/Facebook/WhatsApp). Si cambias el link de la
+  regla, los DMs viejos llevan al nuevo. Sin `APP_URL` se usan los links de siempre.
+- **Vista previa** del DM en el editor (con un @usuario de ejemplo, el botón y la respuesta
+  pública), se actualiza mientras escribes.
+- **Modo prueba** (Reglas → Modo prueba): escribe un comentario, DM o respuesta a historia de
+  ejemplo, elige el reel y mira qué regla gana, qué DM saldría, el botón y las variantes de
+  respuesta pública. No llama a Instagram ni guarda nada.
 - **Envíos:** log de DMs por comentario, filtrable por reel y estado. Muestra si está en la cola
   (y cuándo es el próximo intento), el número de intento y el tipo de error. Botón
   **Reintentar** en el último envío con error de cada comentario.
@@ -438,6 +465,14 @@ curl -H "Authorization: Bearer $CRON_SECRET" https://TU-DOMINIO/api/cron/revisar
   mensaje de la persona (regla de Meta) y, al enviar, **pausa el bot** de esa conversación las
   horas configuradas en la cuenta (o `PAUSA_BOT_HORAS`). Lo mismo pasa si contestas desde la app de
   Instagram. Botón para pausar/reactivar el bot a mano.
+- **Estadísticas:** por periodo (7, 30 o 90 días): comentarios detectados, DMs enviados,
+  errores, respuestas públicas y clics; gráfica de DMs por día (con el detalle de cada día al
+  pasar el mouse) y tablas por regla y por reel. Los clics solo van por regla (el link es de la
+  regla, no del reel). Los días se cuentan en `ZONA_HORARIA`.
+- **Contactos:** cada persona que recibió un DM de una regla o te escribió: @usuario, cuenta,
+  origen (comentario, DM o historia), regla y reel de origen, primera y última vez, y su
+  **correo** si lo mandó por DM (se detecta solo en el texto). Búsqueda, filtro "solo con
+  correo" y **Exportar CSV** (abre bien en Excel y Google Sheets).
 - **Cuentas:** conectar con Facebook (3.1), estado del token (incluido si Meta lo rechazó), y por
   cuenta: nombre, URL de n8n, horas de pausa y activa/inactiva.
 
@@ -475,3 +510,7 @@ Para un comentario, cambia `"messaging":[...]` por
 - Cola por conversación: si alguien manda 3 mensajes seguidos, salen 3 llamadas a n8n.
 - Responder fotos/audios (hoy solo mensajes de texto van a n8n).
 - Rotación de `ENCRYPTION_KEY`.
+- Confirmar con la API real (Fase 4): botón (button template) dentro de una private reply,
+  `is_user_follow_business`, el formato de respuestas y menciones de historias, y que el `from.id`
+  de un comentario sea el mismo ID que llega por DM (para juntar el contacto). Ver DECISIONES
+  101–110.

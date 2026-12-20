@@ -40,6 +40,7 @@ async function procesarMensajes(mensajes: EventoMensaje[], cuenta: Cuenta, ctx: 
         ahora: ctx.ahora,
         pausaBotHoras: ctx.pausaBotHoras,
         esperaEcoMs: ctx.esperaEcoMs,
+        urlBase: ctx.urlBase,
       });
       console.log("[chatbot]", m.mid, r.tipo);
     } catch (error) {

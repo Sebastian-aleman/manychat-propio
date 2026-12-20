@@ -53,7 +53,14 @@ export function RevisionRegla({
           tieneArchivo,
         }),
         ...revisarChoques(
-          { id, palabra_clave: palabras[0] ?? "", palabras_clave: palabras, reel_id: reelId, activa: fd.get("activa") === "on" },
+          {
+            id,
+            palabra_clave: palabras[0] ?? "",
+            palabras_clave: palabras,
+            reel_id: reelId,
+            activa: fd.get("activa") === "on",
+            disparadores: fd.getAll("disparadores").map(String) as ReglaComparable["disparadores"],
+          },
           otras,
         ),
       ];

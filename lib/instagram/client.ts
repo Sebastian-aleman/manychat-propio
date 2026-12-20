@@ -1,4 +1,18 @@
-import { ErrorApiInstagram, type ClienteInstagram, type Media, type PerfilUsuario } from "./tipos";
+import { ErrorApiInstagram, type Boton, type ClienteInstagram, type Media, type PerfilUsuario } from "./tipos";
+
+/**
+ * Cuerpo `message` de la Send API. Con botón se usa la plantilla de botón (button template) con un
+ * botón postback; sin botón, texto simple.
+ */
+export function cuerpoMensaje(texto: string, boton?: Boton): Record<string, unknown> {
+  if (!boton) return { text: texto };
+  return {
+    attachment: {
+      type: "template",
+      payload: { template_type: "button", text: texto, buttons: [{ type: "postback", title: boton.titulo, payload: boton.payload }] },
+    },
+  };
+}
 
 export interface OpcionesCliente {
   /** p. ej. "https://graph.facebook.com" (variable IG_API_BASE_URL) */
@@ -80,18 +94,18 @@ export function crearClienteInstagram(opciones: OpcionesCliente): ClienteInstagr
   }
 
   return {
-    async enviarPrivateReply({ igUserId, commentId, texto }) {
+    async enviarPrivateReply({ igUserId, commentId, texto, boton }) {
       const r = await postJson<{ recipient_id?: string; message_id?: string }>(
         `${encodeURIComponent(igUserId)}/messages`,
-        { recipient: { comment_id: commentId }, message: { text: texto } },
+        { recipient: { comment_id: commentId }, message: cuerpoMensaje(texto, boton) },
       );
       return { messageId: r?.message_id ?? null, recipientId: r?.recipient_id ?? null };
     },
 
-    async enviarMensaje({ igUserId, recipientId, texto }) {
+    async enviarMensaje({ igUserId, recipientId, texto, boton }) {
       const r = await postJson<{ recipient_id?: string; message_id?: string }>(
         `${encodeURIComponent(igUserId)}/messages`,
-        { recipient: { id: recipientId }, message: { text: texto } },
+        { recipient: { id: recipientId }, message: cuerpoMensaje(texto, boton) },
       );
       return { messageId: r?.message_id ?? null, recipientId: r?.recipient_id ?? null };
     },

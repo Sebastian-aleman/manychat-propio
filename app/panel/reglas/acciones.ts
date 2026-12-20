@@ -6,6 +6,7 @@ import { requerirAdmin } from "@/lib/auth";
 import { almacenSupabase, borrarSinFallar, cambiosDeArchivo } from "@/lib/archivos";
 import { actualizarRegla, borrarRegla, crearRegla, listarReglas, obtenerRegla } from "@/lib/db/panel";
 import { leerRegla } from "@/lib/formulario-regla";
+import { codigoDesde, codigoLibre, codigoOcupado } from "@/lib/links";
 import { revisarChoques, revisarContenido, soloAvisos, soloErrores } from "@/lib/validar-regla";
 import { contextoPanel, tagMedia } from "@/lib/panel";
 
@@ -32,6 +33,12 @@ export async function guardarRegla(formData: FormData): Promise<void> {
   ];
   const errores = soloErrores(problemas);
   if (errores.length) redirect(`${volver}?error=${encodeURIComponent(errores.map((e) => e.texto).join("\n"))}`);
+
+  // Código del link rastreable (/r/<codigo>): el que escribiste, el que ya tenía o uno a partir de la palabra.
+  if (datos.codigo && datos.codigo !== anterior?.codigo && (await codigoOcupado(db, datos.codigo, id))) {
+    redirect(`${volver}?error=${encodeURIComponent(`El código "${datos.codigo}" ya lo usa otra regla.`)}`);
+  }
+  datos.codigo = datos.codigo ?? anterior?.codigo ?? (await codigoLibre(db, codigoDesde(datos.palabra_clave), id));
 
   // Archivo: se sube antes de guardar; el anterior se borra solo si la regla se guardó bien.
   const almacen = almacenSupabase(db);

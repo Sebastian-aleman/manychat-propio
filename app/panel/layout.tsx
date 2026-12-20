@@ -10,6 +10,8 @@ const SECCIONES = [
   { href: "/panel/reglas", nombre: "Reglas" },
   { href: "/panel/envios", nombre: "Envíos" },
   { href: "/panel/conversaciones", nombre: "Conversaciones" },
+  { href: "/panel/contactos", nombre: "Contactos" },
+  { href: "/panel/estadisticas", nombre: "Estadísticas" },
   { href: "/panel/cuentas", nombre: "Cuentas" },
 ];
 

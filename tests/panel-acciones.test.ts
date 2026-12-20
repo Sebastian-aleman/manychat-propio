@@ -44,6 +44,12 @@ vi.mock("@/lib/archivos", async (original) => ({
   }),
 }));
 
+vi.mock("@/lib/links", async (original) => ({
+  ...(await original<typeof import("@/lib/links")>()),
+  codigoOcupado: async () => false,
+  codigoLibre: async (_db: unknown, deseado: string) => deseado,
+}));
+
 const dbFalsa = { soy: "db" };
 vi.mock("@/lib/panel", () => ({
   contextoPanel: async () => ({ db: dbFalsa, cuentas: [], actual: { id: 3 } }),

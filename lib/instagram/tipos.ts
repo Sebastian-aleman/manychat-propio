@@ -11,6 +11,12 @@ export interface Media {
   timestamp: string | null;
 }
 
+/** Botón postback: al tocarlo llega un webhook con `payload`. */
+export interface Boton {
+  titulo: string;
+  payload: string;
+}
+
 /** Perfil de quien escribe por DM (API de perfil de usuario de Instagram). */
 export interface PerfilUsuario {
   username: string | null;
@@ -27,6 +33,8 @@ export interface ClienteInstagram {
     igUserId: string;
     commentId: string;
     texto: string;
+    /** Botón de respuesta (plantilla de botón con postback). */
+    boton?: Boton;
   }): Promise<{ messageId: string | null; recipientId: string | null }>;
 
   /** Mensaje normal dentro de la ventana de 24 h: POST /{igUserId}/messages con recipient.id. */
@@ -34,6 +42,7 @@ export interface ClienteInstagram {
     igUserId: string;
     recipientId: string;
     texto: string;
+    boton?: Boton;
   }): Promise<{ messageId: string | null; recipientId: string | null }>;
 
   /** Respuesta pública: POST /{commentId}/replies. */

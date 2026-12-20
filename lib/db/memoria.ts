@@ -1,4 +1,4 @@
-import type { Conversacion, Mensaje, NuevoMensaje, CambiosConversacion, EstadoMensaje, Cuenta, NuevoComentario, NuevoEnvio, Regla, Repositorio, ResultadoComentario } from "./tipos";
+import type { NuevoContacto, Conversacion, Mensaje, NuevoMensaje, CambiosConversacion, EstadoMensaje, Cuenta, NuevoComentario, NuevoEnvio, Regla, Repositorio, ResultadoComentario } from "./tipos";
 
 export interface ComentarioMemoria extends NuevoComentario {
   resultado: ResultadoComentario;
@@ -17,6 +17,7 @@ export class RepositorioMemoria implements Repositorio {
   envios: (NuevoEnvio & { id: number; creado_en: Date })[] = [];
   conversaciones: Conversacion[] = [];
   mensajes: Mensaje[] = [];
+  contactos: Array<Omit<NuevoContacto, "fecha"> & { primer_contacto_en: string; ultimo_contacto_en: string; email: string | null; email_en: string | null }> = [];
   /** Reloj usado para creado_en/actualizado_en (los tests lo pueden fijar). */
   reloj: () => Date = () => new Date();
 
@@ -186,11 +187,46 @@ export class RepositorioMemoria implements Repositorio {
           (m) =>
             m.cuenta_id === cuentaId &&
             m.direccion === "saliente" &&
-            (m.origen === "bot" || m.origen === "panel") &&
+            (m.origen === "bot" || m.origen === "panel" || m.origen === "regla") &&
             m.texto === eco.texto &&
             m.creado_en >= desde,
         ) ||
           this.envios.some((e) => e.cuenta_id === cuentaId && e.mensaje === eco.texto && e.creado_en.toISOString() >= desde)))
+    );
+  }
+
+  // --- contactos ---
+  async registrarContacto(c: NuevoContacto) {
+    const { fecha, ...resto } = c;
+    const previo = this.contactos.find((x) => x.cuenta_id === c.cuenta_id && x.ig_user_id === c.ig_user_id);
+    if (previo) {
+      previo.ultimo_contacto_en = fecha;
+      if (c.username) previo.username = c.username;
+      if (previo.regla_id === null && c.regla_id !== null) Object.assign(previo, { regla_id: c.regla_id, media_id: c.media_id });
+      return;
+    }
+    this.contactos.push({ ...resto, primer_contacto_en: fecha, ultimo_contacto_en: fecha, email: null, email_en: null });
+  }
+
+  async guardarEmailContacto(cuentaId: number, igUserId: string, email: string, fecha: string) {
+    const c = this.contactos.find((x) => x.cuenta_id === cuentaId && x.ig_user_id === igUserId);
+    if (c) Object.assign(c, { email, email_en: fecha });
+  }
+
+  // --- botón antes del kit ---
+  async obtenerRegla(cuentaId: number, id: number) {
+    return this.reglas.find((r) => r.cuenta_id === cuentaId && r.id === id) ?? null;
+  }
+
+  async kitEntregado(cuentaId: number, reglaId: number, igUserId: string, commentId: string | null) {
+    return this.envios.some(
+      (e) =>
+        e.cuenta_id === cuentaId &&
+        e.regla_id === reglaId &&
+        e.ig_user_id === igUserId &&
+        e.tipo === "kit" &&
+        e.estado === "enviado" &&
+        (commentId === null || e.comment_id === commentId),
     );
   }
 }
