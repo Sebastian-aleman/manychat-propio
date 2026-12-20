@@ -14,5 +14,11 @@ export function clienteMock() {
     })),
     responderComentario: vi.fn<ClienteInstagram["responderComentario"]>(async () => ({ id: "respuesta.prueba" })),
     listarMedia: vi.fn<ClienteInstagram["listarMedia"]>(async () => []),
+    obtenerPerfil: vi.fn<ClienteInstagram["obtenerPerfil"]>(async () => ({
+      username: "ana.lopez",
+      nombre: "Ana López",
+      foto: "https://cdn.test/ana.jpg",
+      sigueCuenta: true,
+    })),
   } satisfies ClienteInstagram;
 }

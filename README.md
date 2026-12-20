@@ -29,8 +29,10 @@ Instagram ── webhook ──▶ POST /api/webhook/instagram
                              (si no existe o está inactiva: se ignora y queda en el log)
 
   campo "comments"  → ignora tus comentarios → reclama comment_id (único) → ≤ 7 días
-                      → busca regla → POST /{IG_ID}/messages {recipient:{comment_id}}
-                      → POST /{comment_id}/replies (opcional) → envios_dm
+                      → busca regla (sinónimos, coincidencia flexible) → ¿ya la recibió? (no repetir)
+                      → POST /{IG_ID}/messages {recipient:{comment_id}}
+                      → POST /{comment_id}/replies (opcional, variante al azar) → envios_dm
+                      → error temporal de Meta: a la cola de reintentos (revisar-pendientes)
 
   campo "messages"  → eco de tu cuenta (is_echo, dentro de messages): si no lo mandó la app = respondiste a mano → pausa el bot
                       → mensaje de alguien: guarda (mid único) → bot activo y no pausado?
@@ -171,7 +173,8 @@ Mientras la app esté en modo desarrollo, Meta solo manda webhooks de cuentas co
    - **Token de verificación:** el mismo `IG_VERIFY_TOKEN`
    - Verifica y guarda. Meta hace un `GET` con `hub.challenge`; la app lo devuelve si el token
      coincide (si no, responde 403).
-3. Suscribe los campos **`comments`** y **`messages`**. No hay campo `message_echoes` para
+3. Suscribe los campos **`comments`**, **`messages`** y **`messaging_postbacks`** (este último
+   solo hace falta si usas reglas con botón: es por donde llega el toque del botón). No hay campo `message_echoes` para
    suscribirse: los mensajes que mandas a mano desde Instagram llegan dentro de `messages` con
    `is_echo: true`, y así la app detecta que contestaste tú y pausa el bot (ver
    [DECISIONES 69](./DECISIONES.md); hay que confirmarlo en la primera prueba real).
@@ -198,6 +201,37 @@ Para que funcione con cualquier persona (no solo evaluadores), la app debe pasar
 con acceso avanzado a los tres permisos (revisión de la app de Meta).
 
 ## 3. Dar de alta tu cuenta
+
+Hay dos formas. Las dos guardan el token cifrado y sin caducidad, y puedes mezclarlas.
+
+### 3.1 Desde el panel con el login de Meta (recomendado para clientes)
+
+1. En la app de Meta agrega el producto **Inicio de sesión con Facebook para empresas**
+   (*Facebook Login for Business*) y en su configuración pon como **URI de redireccionamiento de
+   OAuth válido**: `https://TU-DOMINIO/api/meta/callback` (debe coincidir exacto con `APP_URL`).
+2. Opcional: crea una **configuración** del login con los permisos de abajo y copia su ID a
+   `META_LOGIN_CONFIG_ID`. Sin ella se piden los permisos con `scope` (sirve en modo desarrollo).
+3. Variables en Vercel: `META_APP_ID` (ID de la app, Configuración > Básica), `IG_APP_SECRET`
+   (ya la tienes) y `APP_URL`.
+4. En **Cuentas** toca **Conectar con Facebook**, entra con la cuenta de Facebook que administra
+   la página vinculada al Instagram profesional y elige las páginas. Vuelves al panel con las
+   cuentas guardadas.
+
+Permisos que pide: `instagram_basic`, `instagram_manage_messages`, `instagram_manage_comments`,
+`pages_show_list`, `pages_read_engagement` y `business_management`. Se guarda el **token de la
+página** obtenido con un token de usuario de larga duración (no caduca mientras no cambies la
+contraseña ni quites el acceso). Si la cuenta ya existía, solo se renueva el token: conserva sus
+reglas, su n8n y sus ajustes.
+
+> **Clientes:** mientras la app esté en modo desarrollo, solo pueden conectar cuentas las personas
+> con rol en la app (administrador, desarrollador o evaluador). Para cuentas de clientes sin rol,
+> Meta exige pasar la **revisión de la app** (App Review) de esos permisos y la verificación del
+> negocio. Además, cada cuenta nueva debe quedar suscrita al webhook (paso 2.6).
+
+En **Cuentas** también editas por cuenta el nombre, la **URL de n8n**, las horas de pausa del bot
+y si está activa.
+
+### 3.2 Con el script (token de usuario del sistema)
 
 Con `.env.local` completo (`SUPABASE_*`, `ENCRYPTION_KEY`, `IG_API_VERSION`) y el token del
 usuario del sistema (paso 2.4):
@@ -289,16 +323,28 @@ o si mientras n8n pensaba contestaste tú a mano o pausaste el bot.
 
 ## 5. Alertas (opcional)
 
-Si defines `ALERTA_WEBHOOK_URL` (por ejemplo otro webhook de n8n que te mande un Telegram o un
-correo), la app hace `POST` con:
+Llegan por los canales que configures (puedes usar varios a la vez; sin ninguno, solo quedan en el
+log de Vercel):
+
+| Canal | Variables | Qué hace |
+|---|---|---|
+| Webhook | `ALERTA_WEBHOOK_URL` | `POST` con el JSON de abajo (p. ej. a n8n → Telegram, WhatsApp, Slack…). |
+| Telegram directo | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Mensaje de tu bot (créalo con @BotFather; el chat id lo da @userinfobot). |
+| Correo | `RESEND_API_KEY`, `ALERTA_EMAIL_PARA` (varios separados por coma), `ALERTA_EMAIL_DE` | Correo por [Resend](https://resend.com). Sin `ALERTA_EMAIL_DE` usa `onboarding@resend.dev`, que solo entrega al correo de tu cuenta de Resend; para otro remitente verifica tu dominio en Resend. |
 
 ```json
 { "tipo": "envio_fallido", "cuenta": "Mi cuenta", "mensaje": "No se pudo mandar el DM…", "fecha": "2026-12-11T18:20:31.123Z" }
 ```
 
-`tipo` es uno de: `token_por_vencer` (< 10 días; nunca para tokens sin caducidad),
-`comentarios_pendientes`, `envio_fallido`, `n8n_fallo`. `cuenta` es el nombre de la cuenta o
-`null`. Sin la variable, las alertas solo quedan en el log de Vercel.
+`tipo` es uno de:
+
+- `envio_fallido`: un DM no salió y ya no se va a reintentar solo (error definitivo, sin respuesta
+  de Meta, o se agotaron los reintentos). Mientras está en la cola no se alerta.
+- `token_invalido`: Meta rechazó el token de la cuenta (código 190 / HTTP 401). Como mucho una
+  alerta cada 6 h por cuenta; el error se ve en Cuentas y se borra solo cuando vuelve a funcionar.
+- `n8n_fallo`, `comentarios_pendientes`, `token_por_vencer` (< 10 días; nunca para tokens sin caducidad).
+
+`cuenta` es el nombre de la cuenta o `null`.
 
 ## 6. Crons
 
@@ -309,9 +355,22 @@ Las dos rutas exigen la cabecera `Authorization: Bearer $CRON_SECRET` (sin ella 
   alertar. Solo sirve si algún día registras un token con fecha: alerta si le quedan menos de
   10 días. Con Unified Login no hay renovación automática.
 - `/api/cron/revisar-pendientes`, **cada 15 min desde n8n** (así funciona en el plan Hobby de
-  Vercel): comentarios en `pendiente` por más de 10 min. Si ya hay un envío
-  exitoso no se reenvía; si siguen dentro de los 7 días se reprocesan (máx. 3 intentos); si no,
-  quedan en `error`. Si encontró alguno, alerta con el resumen.
+  Vercel). Hace dos cosas:
+  1. Comentarios en `pendiente` por más de 10 min (la función murió a mitad). Si ya hay un envío
+     exitoso no se reenvía; si siguen dentro de los 7 días se reprocesan (máx. 3 intentos); si no,
+     quedan en `error`. Si encontró alguno, alerta con el resumen.
+  2. **Cola de reintentos:** DMs que Meta rechazó con un error **temporal** (límite de uso, códigos
+     1/2/4/17/32/613 o HTTP 429). Se reintentan con espera creciente (2 min, 10 min, 30 min, 2 h y
+     6 h; como mucho 5 reintentos y nunca pasados los 7 días). Para respetar los límites de Meta,
+     manda como mucho `REINTENTOS_POR_CORRIDA` (30) por cuenta en cada corrida y, si Meta responde
+     "límite de uso", deja esa cuenta para la siguiente corrida. Con la llamada cada 15 min, la
+     espera real es de al menos 15 min.
+
+  Lo que **no** se reintenta solo: un error sin respuesta de Meta (timeout, red, 5xx sin detalle),
+  porque puede que el DM sí haya llegado y Meta solo permite 1 private reply por comentario; los
+  rechazos definitivos (permiso, usuario no disponible…) y los errores de token. Para esos está
+  el botón **Reintentar** en Envíos (pide confirmación si no se sabe si llegó y nunca manda si ya
+  hay un envío exitoso para ese comentario).
 
 ### Workflow de n8n para revisar-pendientes
 
@@ -351,10 +410,71 @@ curl -H "Authorization: Bearer $CRON_SECRET" https://TU-DOMINIO/api/cron/revisar
   quitas o cambias el archivo o borras la regla. Para archivos más grandes, usa el campo Link. El reel se elige de la lista de tus
   publicaciones (`GET /{ig_user_id}/media`, con miniatura y caption) o la regla queda global.
   La lista se guarda 5 minutos; si acabas de publicar un reel, usa "Actualizar reels ahora".
-- **Envíos:** log de DMs por comentario, filtrable por reel y estado.
-- **Conversaciones:** último mensaje, estado del bot, botón para pausar/reactivar e historial.
-- **Cuentas:** estado del token, vencimiento y URL de n8n (solo lectura; se cambian con
-  `npm run cuenta:alta`).
+- **Validaciones del editor** (en vivo mientras escribes y otra vez al guardar):
+  - **Errores (no deja guardar):** dos reglas activas con la misma palabra clave (sin mayúsculas
+    ni acentos) en el mismo reel, o dos globales; textos entre corchetes tipo `[link del PDF]`;
+    variables que no sean `{username}`, `{link}` o `{archivo}`; llaves sueltas; `{link}` sin link
+    o `{archivo}` sin archivo; un ID de reel pegado a mano que no sea solo números. Tampoco deja
+    *encender* una regla que choque con otra activa.
+  - **Avisos (sí deja guardar):** una regla de reel con la misma palabra que una global (en ese
+    reel gana la del reel; en los demás, la global); una palabra clave que contiene a otra
+    ("guia" y "guia gratis": se dice cuál gana); una regla sin link, sin archivo y sin variables.
+  - Las reglas guardadas antes de estas validaciones aparecen en la lista con "⚠ Revisar" o
+    "Aviso" y el detalle.
+  - **Filtro por reel:** una regla de un reel solo se dispara en ese reel (nunca en otro ni en
+    comentarios sin `media_id`); las globales, en todos.
+- **Palabras clave:** varias por regla separadas por coma (sinónimos). La coincidencia ignora
+  mayúsculas, acentos, signos y emojis alrededor y letras estiradas ("PIEE!!🔥" = "pie",
+  "pizzzza" = "pizza"), y encuentra la palabra dentro de una frase ("quiero el pie porfa"). Sigue
+  siendo por palabra completa: "info" no coincide con "información" ni "pie" con "piel".
+- **No repetir** (activado por defecto): si la persona ya recibió esa regla por otro comentario,
+  no se le manda otra vez (el comentario queda como `repetido`).
+- **Respuesta pública con variantes:** una por línea; en cada comentario se elige una al azar.
+- **Disparadores** (casillas en el editor): comentario en un reel (por defecto), **palabra clave
+  por DM**, **respuesta a una historia** y **mención en una historia**. Por DM e historias se
+  contesta con un mensaje normal (la persona acaba de escribir, así que se está dentro de las
+  24 h) y el reel de la regla no cuenta. Una regla de menciones no lleva palabra clave: si hay
+  varias, gana la más antigua. Si un DM no coincide con ninguna regla, va a n8n como siempre; si
+  el bot de esa conversación está pausado o apagado, las reglas por DM tampoco responden.
+- **Botón antes del kit** (opcional por regla): primero sale un mensaje con un botón ("Envíamelo",
+  editable, 20 caracteres) y el mensaje de la regla (el kit) se entrega cuando la persona lo toca,
+  una sola vez por persona y comentario. Si Instagram rechaza el botón en la respuesta al
+  comentario, se manda el kit directo para no perder el envío. Necesita el campo de webhook
+  `messaging_postbacks` (2.5).
+  - **Pedir que siga la cuenta:** al tocar el botón se consulta a Instagram si la persona ya te
+    sigue (`is_user_follow_business` de la API de perfil). Si no te sigue, se le pide que te siga
+    y vuelva a tocar el botón. Instagram **no avisa** cuando alguien empieza a seguirte, por eso
+    hay que tocar otra vez. Si Instagram no responde si te sigue, se entrega igual (mejor
+    entregar de más que dejar a alguien sin su kit).
+- **Links rastreables:** cada regla tiene un código (se sugiere a partir de la palabra clave;
+  editable). En el DM, `{link}` sale como `https://TU-DOMINIO/r/<código>` y `{archivo}` como
+  `https://TU-DOMINIO/r/<código>/archivo`; redirigen al link o al archivo real y cuentan el clic
+  (no cuentan los robots de vista previa de Instagram/Facebook/WhatsApp). Si cambias el link de la
+  regla, los DMs viejos llevan al nuevo. Sin `APP_URL` se usan los links de siempre.
+- **Vista previa** del DM en el editor (con un @usuario de ejemplo, el botón y la respuesta
+  pública), se actualiza mientras escribes.
+- **Modo prueba** (Reglas → Modo prueba): escribe un comentario, DM o respuesta a historia de
+  ejemplo, elige el reel y mira qué regla gana, qué DM saldría, el botón y las variantes de
+  respuesta pública. No llama a Instagram ni guarda nada.
+- **Envíos:** log de DMs por comentario, filtrable por reel y estado. Muestra si está en la cola
+  (y cuándo es el próximo intento), el número de intento y el tipo de error. Botón
+  **Reintentar** en el último envío con error de cada comentario.
+- **Conversaciones:** foto, @usuario y nombre de cada persona (API de perfil de usuario de
+  Instagram, se refresca cada 24 h o con "Actualizar perfil"), si te sigue, el hilo completo y una
+  caja para **responder desde el panel**. Solo deja enviar dentro de las 24 h desde el último
+  mensaje de la persona (regla de Meta) y, al enviar, **pausa el bot** de esa conversación las
+  horas configuradas en la cuenta (o `PAUSA_BOT_HORAS`). Lo mismo pasa si contestas desde la app de
+  Instagram. Botón para pausar/reactivar el bot a mano.
+- **Estadísticas:** por periodo (7, 30 o 90 días): comentarios detectados, DMs enviados,
+  errores, respuestas públicas y clics; gráfica de DMs por día (con el detalle de cada día al
+  pasar el mouse) y tablas por regla y por reel. Los clics solo van por regla (el link es de la
+  regla, no del reel). Los días se cuentan en `ZONA_HORARIA`.
+- **Contactos:** cada persona que recibió un DM de una regla o te escribió: @usuario, cuenta,
+  origen (comentario, DM o historia), regla y reel de origen, primera y última vez, y su
+  **correo** si lo mandó por DM (se detecta solo en el texto). Búsqueda, filtro "solo con
+  correo" y **Exportar CSV** (abre bien en Excel y Google Sheets).
+- **Cuentas:** conectar con Facebook (3.1), estado del token (incluido si Meta lo rechazó), y por
+  cuenta: nombre, URL de n8n, horas de pausa y activa/inactiva.
 
 Si tienes varias cuentas, arriba aparece un selector.
 
@@ -389,6 +509,8 @@ Para un comentario, cambia `"messaging":[...]` por
   (DECISIONES 69), forma exacta del payload (68) y envío con `POST /{ig_user_id}/messages` (60).
 - Cola por conversación: si alguien manda 3 mensajes seguidos, salen 3 llamadas a n8n.
 - Responder fotos/audios (hoy solo mensajes de texto van a n8n).
-- Obtener el username de quien escribe por DM (API de perfil).
-- Alta/edición de cuentas y reintento manual de envíos desde el panel.
 - Rotación de `ENCRYPTION_KEY`.
+- Confirmar con la API real (Fase 4): botón (button template) dentro de una private reply,
+  `is_user_follow_business`, el formato de respuestas y menciones de historias, y que el `from.id`
+  de un comentario sea el mismo ID que llega por DM (para juntar el contacto). Ver DECISIONES
+  101–110.

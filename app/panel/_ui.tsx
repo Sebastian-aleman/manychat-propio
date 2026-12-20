@@ -61,7 +61,7 @@ export const claseInput =
 
 export function Aviso({ children, tono = "rojo" }: { children: ReactNode; tono?: "rojo" | "verde" | "ambar" }) {
   const c = { rojo: "bg-red-50 text-red-800", verde: "bg-emerald-50 text-emerald-800", ambar: "bg-amber-50 text-amber-800" }[tono];
-  return <p className={`mb-4 rounded-lg p-3 text-sm ${c}`}>{children}</p>;
+  return <p className={`mb-4 whitespace-pre-line rounded-lg p-3 text-sm ${c}`}>{children}</p>;
 }
 
 /** Bloque gris animado mientras carga algo. */

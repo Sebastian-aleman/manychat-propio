@@ -281,3 +281,129 @@ puntos 3, 19, 21, 27 y 58.
     archivo.
 78. **Sin `APP_URL`** se usa `VERCEL_PROJECT_PRODUCTION_URL` (variable de sistema de Vercel). Si no
     hay ninguna, el DM sale sin el link y llega una alerta `envio_fallido` explicándolo.
+
+## Fase 6 (mejoras, fase 1): validaciones de reglas
+
+79. **Choques de palabra clave solo en la app, sin índice único en la base.** Puede haber reglas
+    viejas duplicadas y un índice haría fallar la migración (o obligaría a cambiar datos). Se
+    valida al guardar y al encender; la lista marca las que ya chocan. Se compara la palabra
+    normalizada (sin mayúsculas, acentos ni signos), igual que el motor.
+80. **Qué es error y qué es aviso.** Error = el motor no sabría cuál regla usar (misma palabra y
+    mismo alcance) o el DM saldría con un hueco (`[...]`, variable desconocida, `{link}` sin link,
+    `{archivo}` sin archivo). Aviso = está claro cuál gana (reel sobre global; si una palabra
+    contiene a otra, la del reel y luego la más antigua) o la regla solo manda texto.
+81. **Las validaciones viven en `lib/validar-regla.ts`** (funciones puras) y las usan el editor en
+    vivo (`setCustomValidity`, así el navegador no deja enviar) y la Server Action, que es la que
+    manda. El componente de revisión lee los campos del `<form>`; el formulario sigue siendo de
+    servidor.
+82. **ID de reel manual: solo números.** Pegar el link del reel hacía que la regla nunca se
+    disparara. El motor además ignora espacios alrededor del `reel_id` guardado. Sin `media_id` en
+    el evento solo aplican las reglas globales.
+83. **Corchetes en la respuesta pública** también son error, con las mismas variables válidas.
+
+## Fase 7 (mejoras, fase 2): motor
+
+84. **Coincidencia flexible simétrica.** Se normaliza igual la palabra clave y el comentario
+    (`normalizarFlexible`): vocales repetidas → una; 3+ consonantes iguales → dos; letras
+    repetidas al final → una. Así "PIEE" = "pie" y "pizzzza" = "pizza", pero "perro" ≠ "pero"
+    (colapsar todas las dobles habría dado falsos positivos). Sigue siendo por palabra completa:
+    "dentro de frases" = en cualquier parte del comentario, no dentro de otra palabra.
+85. **Sinónimos en `reglas.palabras_clave` (text[])**; `palabra_clave` se queda como la principal
+    (la primera) para no romper nada que la lea. Las reglas viejas se copian a la lista en la
+    migración. Los choques se comparan entre todos los sinónimos.
+86. **No repetir activado por defecto** (también para las reglas que ya existían): es lo pedido y
+    evita mandar el mismo kit varias veces. Se mira en `envios_dm` (mismo `regla_id` e
+    `ig_user_id`, estado enviado). Un envío fallido no cuenta. El comentario queda `repetido` y no
+    se publica respuesta pública.
+87. **Variantes de la respuesta pública en `respuestas_publicas` (text[])**; `respuesta_publica`
+    guarda la primera. Se elige con `Math.random` (inyectable en tests).
+88. **Qué se reintenta solo.** Solo los errores que Meta devuelve como temporales (códigos 1, 2, 4,
+    17, 32, 613 o HTTP 429): ahí Meta rechazó la petición, no se mandó nada y reintentar no rompe
+    "1 private reply por comentario". Un timeout, un error de red o un 5xx sin el error de la
+    Graph API son **inciertos** (el DM pudo llegar): no se reintentan solos y la alerta lo dice.
+    Antes de cada reintento se vuelve a comprobar que no haya un envío exitoso.
+89. **La cola vive en `comentarios_procesados`** (`resultado = 'reintentar'` + `proximo_intento`)
+    y la procesa la misma ruta `revisar-pendientes` que ya llama n8n cada 15 min: no hace falta otro
+    cron. Esperas: 2, 10, 30, 120 y 360 min (5 reintentos). Cada intento es una fila de
+    `envios_dm` con `intento`.
+90. **Límites de Meta sin inventar números.** No se fija una tasa "oficial": se limita a
+    `REINTENTOS_POR_CORRIDA` (30) envíos por cuenta en cada corrida y, ante un error de límite de
+    uso, esa cuenta espera a la siguiente corrida.
+91. **Alertas:** se alerta cuando el envío ya no se va a reintentar (no en cada intento). El error
+    de token se guarda en `cuentas.token_error` y se alerta como mucho cada 6 h
+    (`token_error_en` = última alerta); se limpia con el siguiente envío exitoso.
+92. **Canales de alerta:** webhook (ya existía), Telegram directo y correo por Resend (lo más
+    simple: una llamada HTTP, sin SMTP). Todos opcionales y en paralelo; uno caído no afecta a los
+    demás.
+93. **Firma y duplicados (punto 10):** ya existían (`lib/firma.ts`, `comment_id` y `mid` únicos);
+    se agregaron pruebas de un webhook repetido.
+
+## Fase 8 (mejoras, fase 3): conversaciones y cuentas
+
+94. **Perfil con la API de perfil de usuario de mensajería** (`GET /{IGSID}?fields=name,username,
+    profile_pic,is_user_follow_business`). Según la documentación de Meta solo funciona con
+    personas que le escribieron a la cuenta; falta confirmarlo en una prueba real. Se pide en
+    paralelo con la respuesta del bot (no la retrasa), como mucho una vez cada 24 h por
+    conversación (la URL de la foto caduca). Si falla se anota la hora igual para no pedirlo en
+    cada mensaje y el panel muestra el ID.
+95. **Responder desde el panel** usa `POST /{IG_ID}/messages` con `recipient.id` y solo dentro de
+    las 24 h (regla 3). Meta tiene la etiqueta `HUMAN_AGENT` para responder hasta 7 días, pero
+    exige un permiso aparte aprobado en revisión: no se usa. El mensaje se guarda con
+    `origen = 'panel'` antes de enviar, así su eco se reconoce como de la app y no cuenta como
+    "respuesta desde Instagram"; al enviar se pausa el bot igual que al contestar desde Instagram.
+    Para n8n se sigue mandando como `manual` (el contrato no cambia).
+96. **Pausa por cuenta** en `cuentas.pausa_bot_horas` (1–720); null = `PAUSA_BOT_HORAS`.
+97. **Conectar cuentas con Facebook Login for Business** (no Instagram Login, que ya no existe para
+    esta app). `/me/accounts` es de la Graph API de **Facebook** (páginas del usuario), no el `/me`
+    de Instagram Login que prohíbe la guía; el guardia de tests permite
+    `instagram_business_account` (campo de la página) pero sigue prohibiendo los scopes
+    `instagram_business_*`. Se canjea el code por un token de larga duración y se guarda el token
+    de cada página con Instagram (no caduca), cifrado, con `token_expira = null`.
+98. **State del login** aleatorio en cookie httpOnly de 10 min (path `/api/meta`) y comparación en
+    tiempo constante. Las dos rutas exigen la sesión de admin.
+99. **Sin suscripción automática al webhook.** No está confirmado qué llamada de suscripción de
+    página necesita cada cuenta con Unified Login; se deja como paso manual (README 2.6) en vez
+    de inventarla.
+100. **Reconectar una cuenta que ya existe** solo cambia token, username y página: conserva
+     nombre, n8n, activa y todos sus datos (reglas, envíos, conversaciones van por `cuenta_id`).
+
+## Fase 9 (mejoras, fase 4): funciones nuevas
+
+101. **Links rastreables `/r/<código>`** guardados por regla (`reglas.codigo`, único, minúsculas,
+     números y guiones). Se sugiere a partir de la primera palabra clave y, si está ocupado, se le
+     agrega un número. La ruta busca la regla en el momento: si cambias el link, los DMs viejos
+     llevan al nuevo; si se borra la regla, el link da 404. Solo redirige a http(s). Los clics de
+     robots (user agent vacío o de vista previa: facebookexternalhit, WhatsApp, bots) no cuentan.
+     No se guarda IP ni user agent del clic (no hacen falta para contar).
+102. **Botón antes del kit = button template con postback** en la private reply. Meta documenta
+     plantillas en `POST /{IG_ID}/messages`, pero no está confirmado que se acepten con
+     `recipient.comment_id`. Si Meta responde 400 / código 100, se manda el kit como texto en la
+     misma private reply (sigue siendo una sola por comentario porque la primera falló). El kit se
+     entrega como mensaje normal: tocar el botón es un mensaje de la persona y abre las 24 h.
+103. **Payload del botón** `kit:<reglaId>:<commentId|dm>`. Si la regla se borra o se apaga
+     después, el toque no entrega nada (`sin_regla`). Se entrega una vez por persona, regla y
+     comentario (se revisa `envios_dm` tipo `kit`).
+104. **Pedir que siga la cuenta** con `is_user_follow_business` (API de perfil). Instagram no
+     avisa cuando alguien empieza a seguir, así que se le pide volver a tocar el botón (el mensaje
+     lleva el mismo botón). Si el campo no viene (null), se entrega igual: no se puede saber.
+105. **Disparadores por DM/historia** como un mensaje normal dentro de las 24 h, antes de n8n.
+     Respuesta a historia = `message.reply_to.story`; mención = adjunto `story_mention` (formato
+     de la documentación de mensajería; falta confirmarlo con Unified Login). Respetan la pausa
+     del bot (si contestaste a mano, la regla tampoco interrumpe); el toque del botón no, porque
+     la persona lo pidió.
+106. **Contactos por `(cuenta, ig_user_id)`.** Se asume que el `from.id` de un comentario es el
+     mismo IGSID que llega por DM; si no lo es, la misma persona aparece dos veces. La regla y el
+     reel de origen son los del primer contacto con regla (si primero escribió sin regla, se
+     completan después).
+107. **Correo**: la primera dirección con formato de correo en el texto de un DM, en minúsculas; un
+     correo nuevo reemplaza al anterior. No se valida que exista.
+108. **CSV** con BOM, coma y CRLF para que Excel lea acentos; los valores que empiezan con `=`,
+     `+`, `-` o `@` llevan `'` delante para que la hoja no los ejecute como fórmula. Máximo 50 000
+     filas por descarga.
+109. **Estadísticas calculadas en la app** (no en SQL) leyendo hasta 20 000 filas por tabla del
+     periodo; si se llega al tope, la página lo avisa. "Detectados" = comentarios que
+     coincidieron con una regla; "errores" cuenta intentos fallidos (cada reintento cuenta). Los
+     días se agrupan en `ZONA_HORARIA` (UTC si falta).
+110. **Modo prueba** con un formulario GET que corre las mismas funciones del motor
+     (`buscarRegla`, `armarMensajeDm`…) sobre las reglas guardadas. No revisa "no repetir" contra
+     la base ni la ventana de 7 días/24 h (solo las explica): es para ver el texto y qué regla gana.

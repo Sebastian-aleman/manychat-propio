@@ -20,7 +20,8 @@ Reemplazo propio de ManyChat para Instagram, con la API oficial de Meta:
 - API: **Instagram API with Unified Login** (`https://graph.facebook.com/{IG_API_VERSION}`, host
   configurable con `IG_API_BASE_URL`). La app de Meta es nueva: Meta ya no ofrece "Instagram API
   with Instagram Login" (`graph.instagram.com`), así que no usar nada de esa variante
-  (`refresh_access_token`, scopes `instagram_business_*`, `/me`).
+  (`refresh_access_token`, scopes `instagram_business_*`, `/me` de Instagram). Conectar cuentas
+  desde el panel usa Facebook Login for Business (`/me/accounts` de la Graph API de Facebook).
   No fijar una versión en el código ni en la documentación: se configura con `IG_API_VERSION`.
 - Permisos: `instagram_basic`, `instagram_manage_messages`, `instagram_manage_comments`.
 - `IG_APP_SECRET` = secreto de la **app de Meta** (Configuración de la app > Básica); valida
@@ -34,12 +35,18 @@ app/api/webhook/instagram/route.ts     Webhook (GET verificación, POST comments
 app/api/cron/refrescar-token/          Opcional, sin programar: alerta tokens con fecha; salta los SUAT (sin caducidad)
 app/api/cron/revisar-pendientes/       Cada 15 min (lo llama n8n; vercel.json solo fija la región): reprocesa comentarios atorados
 app/archivo/[token]/route.ts           Link público de descarga del archivo de una regla (→ URL firmada 60 s)
+app/r/[codigo]/                        Links rastreables: /r/<codigo> (link) y /r/<codigo>/archivo; cuentan clics
 app/login, app/auth/                   Magic link (solo ADMIN_EMAIL)
-app/panel/                             Panel: reglas, envíos, conversaciones, cuentas
+app/panel/                             Panel: reglas (+ modo prueba), envíos, conversaciones, contactos (+ CSV), estadísticas, cuentas
 proxy.ts                               Refresca la sesión de Supabase en /panel
 lib/procesar.ts                        Ruteo de eventos por cuenta (entry.id)
 lib/motor/                             Comment to DM (normalizar, reglas, plantilla, procesar)
-lib/chatbot/procesar-mensaje.ts        Chatbot: ecos, pausa, n8n, ventana 24 h
+lib/chatbot/procesar-mensaje.ts        Chatbot: ecos, pausa, contactos, reglas por DM/historia, n8n, ventana 24 h
+lib/chatbot/reglas-mensaje.ts          Reglas por DM/historia, entrega del kit al tocar el botón, correos
+lib/links.ts                           Códigos de links rastreables y registro de clics
+lib/estadisticas.ts                    Agregado puro de estadísticas por regla/reel/día
+lib/simulador.ts                       Modo prueba (sin Meta)
+lib/csv.ts                             CSV seguro para Excel
 lib/n8n.ts                             Cliente de n8n (timeout 25 s)
 lib/alertas.ts                         POST a ALERTA_WEBHOOK_URL
 lib/tareas/                            Lógica de los crons
@@ -50,6 +57,9 @@ lib/db/                                Repositorio (interfaz, Supabase, memoria)
 lib/dependencias.ts                    Contexto real (repo, clientes, alertas, n8n, reloj)
 lib/auth.ts                            requerirAdmin() / esAdmin()
 lib/alta-cuenta.ts                     Lógica del alta: valida el token con GET /{IG_ID}?fields=id,username
+lib/conectar-cuentas.ts                Guardar cuentas del login de Meta (app/api/meta/conectar y callback)
+lib/chatbot/responder-manual.ts        Responder desde el panel (24 h, pausa el bot)
+lib/motor/errores.ts                   Clasificar errores de Meta (temporal/incierto/token) y cola de reintentos
 scripts/alta-cuenta.mts                npm run cuenta:alta (registra cuenta y token cifrado, sin caducidad)
 tests/                                 Tests con payloads de ejemplo y fixtures
 ```
@@ -71,11 +81,13 @@ tests/                                 Tests con payloads de ejemplo y fixtures
 - Private reply: `POST /{IG_ID}/messages` con `{"recipient":{"comment_id":"..."},"message":{"text":"..."}}`
 - Mensaje del chatbot: `POST /{IG_ID}/messages` con `{"recipient":{"id":"<IGSID>"},"message":{"text":"..."}}`
 - Respuesta pública: `POST /{comment_id}/replies` con `message`
+- Botón: `message.attachment` = button template con un botón `postback` (payload `kit:<regla>:<comment|dm>`)
 - Archivos de reglas: **no** se adjuntan por la API; van como link `{APP_URL}/archivo/<token>` en el texto.
 - Reels del panel: `GET /{IG_ID}/media?fields=id,caption,media_type,media_url,thumbnail_url,permalink,timestamp`
 - Validar token (alta de cuenta): `GET /{IG_ID}?fields=id,username`
-- Webhook: objeto `instagram`, campos `comments` (`entry[].changes[]`) y `messages`
-  (`entry[].messaging[]`, los ecos con `message.is_echo = true`). `entry[].id` = `ig_user_id`.
+- Webhook: objeto `instagram`, campos `comments` (`entry[].changes[]`), `messages`
+  (`entry[].messaging[]`, los ecos con `message.is_echo = true`) y `messaging_postbacks`
+  (`messaging[].postback`). `entry[].id` = `ig_user_id`.
 
 ## Convenciones
 

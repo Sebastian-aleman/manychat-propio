@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { requerirAdmin } from "@/lib/auth";
-import { obtenerRegla } from "@/lib/db/panel";
+import { listarReglas } from "@/lib/db/panel";
 import { contextoPanel } from "@/lib/panel";
 import { eliminarRegla } from "../acciones";
 import { FormularioRegla } from "../formulario";
@@ -17,7 +17,8 @@ export default async function EditarRegla({
   await requerirAdmin();
   const [{ db, actual }, { id }, { error }] = await Promise.all([contextoPanel(), params, searchParams]);
   if (!actual) return null;
-  const regla = await obtenerRegla(db, actual.id, Number(id));
+  const reglas = await listarReglas(db, actual.id);
+  const regla = reglas.find((r) => r.id === Number(id));
   if (!regla) notFound();
   return (
     <>
@@ -34,7 +35,7 @@ export default async function EditarRegla({
         Editar regla
       </Titulo>
       {error && <Aviso>{error}</Aviso>}
-      <FormularioRegla regla={regla} cuentaId={actual.id} />
+      <FormularioRegla regla={regla} cuentaId={actual.id} otras={reglas} />
     </>
   );
 }
