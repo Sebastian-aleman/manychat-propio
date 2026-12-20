@@ -1,4 +1,5 @@
-import { contienePalabraClave, normalizar } from "@/lib/motor/normalizar";
+import { contienePalabraClave, normalizarFlexible } from "@/lib/motor/normalizar";
+import { clavesDe } from "@/lib/motor/reglas";
 
 /**
  * Validaciones de una regla que comparten el editor (en vivo, en el navegador) y el servidor
@@ -39,6 +40,8 @@ export function usaVariable(plantilla: string, nombre: (typeof VARIABLES_VALIDAS
 export interface ContenidoRegla {
   mensaje: string;
   respuesta_publica: string | null;
+  /** Variantes de la respuesta pública (si hay, reemplazan a respuesta_publica). */
+  respuestas_publicas?: string[] | null;
   link: string | null;
   /** La regla tiene (o va a tener al guardar) un archivo. */
   tieneArchivo: boolean;
@@ -48,7 +51,9 @@ export interface ContenidoRegla {
 export function revisarContenido(r: ContenidoRegla): Problema[] {
   const problemas: Problema[] = [];
   for (const texto of erroresPlantilla(r.mensaje)) problemas.push({ campo: "mensaje", nivel: "error", texto });
-  for (const texto of erroresPlantilla(r.respuesta_publica ?? "")) problemas.push({ campo: "respuesta_publica", nivel: "error", texto });
+  const variantes = r.respuestas_publicas?.length ? r.respuestas_publicas : [r.respuesta_publica ?? ""];
+  const publica = variantes.join("\n");
+  for (const texto of erroresPlantilla(publica)) problemas.push({ campo: "respuesta_publica", nivel: "error", texto });
 
   if (usaVariable(r.mensaje, "link") && !r.link) {
     problemas.push({ campo: "mensaje", nivel: "error", texto: "El mensaje usa {link} pero la regla no tiene link: quedaría vacío." });
@@ -56,7 +61,6 @@ export function revisarContenido(r: ContenidoRegla): Problema[] {
   if (usaVariable(r.mensaje, "archivo") && !r.tieneArchivo) {
     problemas.push({ campo: "mensaje", nivel: "error", texto: "El mensaje usa {archivo} pero la regla no tiene archivo: quedaría vacío." });
   }
-  const publica = r.respuesta_publica ?? "";
   if (usaVariable(publica, "link") && !r.link) {
     problemas.push({ campo: "respuesta_publica", nivel: "error", texto: "La respuesta pública usa {link} pero la regla no tiene link." });
   }
@@ -80,6 +84,8 @@ export function revisarContenido(r: ContenidoRegla): Problema[] {
 export interface ReglaComparable {
   id: number | null;
   palabra_clave: string;
+  /** Sinónimos; si faltan, solo palabra_clave. */
+  palabras_clave?: string[] | null;
   reel_id: string | null;
   activa: boolean;
 }
@@ -97,52 +103,55 @@ const nombre = (r: ReglaComparable) => `"${r.palabra_clave}"${r.id ? ` (#${r.id}
  */
 export function revisarChoques(candidata: ReglaComparable, otras: ReglaComparable[]): Problema[] {
   if (!candidata.activa) return [];
-  const clave = normalizar(candidata.palabra_clave);
-  if (!clave) return [];
+  const claves = clavesDe(candidata).map(normalizarFlexible).filter(Boolean);
+  if (!claves.length) return [];
   const problemas: Problema[] = [];
 
   for (const otra of otras) {
     if (!otra.activa || (candidata.id !== null && otra.id === candidata.id)) continue;
-    const claveOtra = normalizar(otra.palabra_clave);
-    if (!claveOtra) continue;
     // Solo chocan si las dos pueden aplicar al mismo reel.
     const compartenReel = mismoAlcance(candidata, otra) || esGlobal(candidata) || esGlobal(otra);
     if (!compartenReel) continue;
+    const clavesOtra = clavesDe(otra).map(normalizarFlexible).filter(Boolean);
 
-    if (clave === claveOtra) {
+    const iguales = claves.filter((c) => clavesOtra.includes(c));
+    if (iguales.length) {
+      const cuales = iguales.map((c) => `"${c}"`).join(", ");
       if (mismoAlcance(candidata, otra)) {
         problemas.push({
           campo: "palabra_clave",
           nivel: "error",
           texto: esGlobal(candidata)
-            ? `Ya hay otra regla global activa con la palabra ${nombre(otra)}. Apágala o cambia la palabra.`
-            : `Ya hay otra regla activa con la palabra ${nombre(otra)} en este mismo reel. Apágala o cambia la palabra.`,
+            ? `La regla global activa ${nombre(otra)} ya usa ${cuales}. Apágala o cambia la palabra.`
+            : `La regla activa ${nombre(otra)} ya usa ${cuales} en este mismo reel. Apágala o cambia la palabra.`,
         });
       } else if (esGlobal(candidata)) {
         problemas.push({
           campo: "palabra_clave",
           nivel: "aviso",
-          texto: `La regla ${nombre(otra)} usa la misma palabra en el reel ${otra.reel_id}: en ese reel gana la del reel; en los demás, esta.`,
+          texto: `La regla ${nombre(otra)} usa ${cuales} en el reel ${otra.reel_id}: en ese reel gana la del reel; en los demás, esta.`,
         });
       } else {
         problemas.push({
           campo: "palabra_clave",
           nivel: "aviso",
-          texto: `La regla global ${nombre(otra)} usa la misma palabra: en este reel gana esta; en los demás, la global.`,
+          texto: `La regla global ${nombre(otra)} usa ${cuales}: en este reel gana esta; en los demás, la global.`,
         });
       }
       continue;
     }
 
     // Una palabra clave dentro de la otra: un comentario puede activar las dos.
-    const contiene = contienePalabraClave(clave, claveOtra) || contienePalabraClave(claveOtra, clave);
-    if (contiene) {
-      const ganaCandidata = ganaSobre(candidata, otra);
+    const par = claves
+      .flatMap((a) => clavesOtra.map((b) => [a, b] as const))
+      .find(([a, b]) => contienePalabraClave(a, b) || contienePalabraClave(b, a));
+    if (par) {
+      const [a, b] = par;
       problemas.push({
         campo: "palabra_clave",
         nivel: "aviso",
-        texto: `Un comentario que diga "${clave.length > claveOtra.length ? clave : claveOtra}" activa también la regla ${nombre(otra)}. ${
-          ganaCandidata ? "Ganaría esta" : `Ganaría ${nombre(otra)}`
+        texto: `Un comentario que diga "${a.length > b.length ? a : b}" activa también la regla ${nombre(otra)}. ${
+          ganaSobre(candidata, otra) ? "Ganaría esta" : `Ganaría ${nombre(otra)}`
         } (${motivoPrioridad(candidata, otra)}).`,
       });
     }

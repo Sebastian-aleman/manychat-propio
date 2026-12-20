@@ -1,6 +1,8 @@
 import { Suspense } from "react";
 import { ACEPTAR_ARCHIVOS, MAX_BYTES_ARCHIVO, formatoTamano } from "@/lib/archivos";
 import type { ReglaPanel } from "@/lib/db/panel";
+import { variantesPublicas } from "@/lib/motor/plantilla";
+import { clavesDe } from "@/lib/motor/reglas";
 import { guardarRegla } from "./acciones";
 import { SelectorReel, SelectorReelCargando } from "./reels";
 import { RevisionRegla } from "./revision";
@@ -30,10 +32,16 @@ export function FormularioRegla({
       {regla && <input type="hidden" name="id" value={regla.id} />}
 
       <Campo
-        etiqueta="Palabra clave"
-        ayuda="Se compara sin mayúsculas ni acentos y como palabra completa. No puede haber dos reglas activas con la misma palabra en el mismo reel."
+        etiqueta="Palabras clave"
+        ayuda='Separa los sinónimos con comas (p. ej. "pie, pay, receta"). Se ignoran mayúsculas, acentos, signos, emojis y letras estiradas ("PIEE!!" = "pie"), y se detectan dentro de una frase. No puede haber dos reglas activas con la misma palabra en el mismo reel.'
       >
-        <input name="palabra_clave" required defaultValue={regla?.palabra_clave} className={claseCampo} placeholder="guia" />
+        <input
+          name="palabra_clave"
+          required
+          defaultValue={regla ? clavesDe(regla).join(", ") : ""}
+          className={claseCampo}
+          placeholder="guia, guía gratis, pdf"
+        />
       </Campo>
 
       <Campo
@@ -56,9 +64,26 @@ export function FormularioRegla({
         </span>
       </div>
 
-      <Campo etiqueta="Respuesta pública (opcional)" ayuda="Se publica como respuesta al comentario si el DM salió. Admite {username}.">
-        <input name="respuesta_publica" defaultValue={regla?.respuesta_publica ?? ""} className={claseCampo} placeholder="¡Te lo mandé por DM!" />
+      <Campo
+        etiqueta="Respuesta pública (opcional)"
+        ayuda="Se publica como respuesta al comentario si el DM salió. Escribe una variante por línea: se elige una al azar en cada comentario. Admite {username}."
+      >
+        <textarea
+          name="respuesta_publica"
+          rows={3}
+          defaultValue={regla ? variantesPublicas(regla).join("\n") : ""}
+          className={claseCampo}
+          placeholder={"¡Te lo mandé por DM! 📩\nRevisa tus mensajes, {username} 🙌\n¡Listo! Ya te llegó"}
+        />
       </Campo>
+
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" name="no_repetir" defaultChecked={regla?.no_repetir ?? true} className="mt-0.5 h-4 w-4" />
+        <span>
+          No mandar este DM dos veces a la misma persona
+          <span className="block text-xs text-slate-500">Si ya lo recibió por otro comentario, no se le manda de nuevo (queda como “repetido”).</span>
+        </span>
+      </label>
 
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1 text-sm font-medium">Reel</legend>
@@ -80,7 +105,7 @@ export function FormularioRegla({
 
       <RevisionRegla
         id={regla?.id ?? null}
-        otras={otras.filter((o) => o.id !== regla?.id).map(({ id, palabra_clave, reel_id, activa }) => ({ id, palabra_clave, reel_id, activa }))}
+        otras={otras.filter((o) => o.id !== regla?.id).map(({ id, palabra_clave, palabras_clave, reel_id, activa }) => ({ id, palabra_clave, palabras_clave, reel_id, activa }))}
         tieneArchivoActual={Boolean(regla?.archivo_token)}
       />
 

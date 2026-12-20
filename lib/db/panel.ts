@@ -17,7 +17,7 @@ export interface CuentaPanel {
 
 export interface EnvioPanel {
   id: number;
-  comment_id: string;
+  comment_id: string | null;
   media_id: string | null;
   regla_id: number | null;
   username: string | null;
@@ -27,14 +27,22 @@ export interface EnvioPanel {
   respuesta_publica_estado: "omitida" | "enviada" | "error";
   respuesta_publica_error: string | null;
   creado_en: string;
+  intento: number;
+  error_tipo: "temporal" | "definitivo" | "incierto" | "token" | null;
+  tipo: "private_reply" | "kit" | "dm";
+  /** Estado actual del comentario (para saber si está en la cola o ya se envió en otro intento). */
+  comentario: { resultado: string; proximo_intento: string | null } | null;
 }
 
 export interface DatosRegla {
   reel_id: string | null;
   palabra_clave: string;
+  palabras_clave: string[];
   mensaje: string;
   link: string | null;
   respuesta_publica: string | null;
+  respuestas_publicas: string[];
+  no_repetir: boolean;
   activa: boolean;
 }
 
@@ -58,7 +66,7 @@ export async function listarCuentas(db: SupabaseClient): Promise<CuentaPanel[]> 
 
 // --- reglas ---
 const COLUMNAS_REGLA =
-  "id, cuenta_id, reel_id, palabra_clave, mensaje, link, respuesta_publica, activa, archivo_ruta, archivo_nombre, archivo_tipo, archivo_tamano, archivo_token";
+  "id, cuenta_id, reel_id, palabra_clave, palabras_clave, mensaje, link, respuesta_publica, respuestas_publicas, no_repetir, activa, archivo_ruta, archivo_nombre, archivo_tipo, archivo_tamano, archivo_token";
 
 /** Regla con todos los datos del archivo (solo en el panel; la ruta del bucket no sale del servidor salvo aquí). */
 export type ReglaPanel = Regla & DatosArchivo;
@@ -94,17 +102,22 @@ export async function borrarRegla(db: SupabaseClient, cuentaId: number, id: numb
 export async function listarEnvios(
   db: SupabaseClient,
   cuentaId: number,
-  filtros: { mediaId?: string; estado?: string },
+  filtros: { mediaId?: string; estado?: string; reglaId?: number },
 ): Promise<EnvioPanel[]> {
   let q = db
     .from("envios_dm")
     .select(
-      "id, comment_id, media_id, regla_id, username, mensaje, estado, error, respuesta_publica_estado, respuesta_publica_error, creado_en",
+      "id, comment_id, media_id, regla_id, username, mensaje, estado, error, respuesta_publica_estado, respuesta_publica_error, creado_en, intento, error_tipo, tipo, comentario:comentarios_procesados(resultado, proximo_intento)",
     )
     .eq("cuenta_id", cuentaId);
   if (filtros.mediaId) q = q.eq("media_id", filtros.mediaId);
   if (filtros.estado === "enviado" || filtros.estado === "error") q = q.eq("estado", filtros.estado);
-  return revisar("listarEnvios", await q.order("creado_en", { ascending: false }).limit(200)) as EnvioPanel[];
+  if (filtros.reglaId) q = q.eq("regla_id", filtros.reglaId);
+  const filas = revisar("listarEnvios", await q.order("creado_en", { ascending: false }).limit(200)) as unknown as Array<
+    Omit<EnvioPanel, "comentario"> & { comentario: EnvioPanel["comentario"] | EnvioPanel["comentario"][] }
+  >;
+  // La relación con comentarios_procesados es de uno a uno, pero el cliente sin tipos la ve como lista.
+  return filas.map((f) => ({ ...f, comentario: Array.isArray(f.comentario) ? (f.comentario[0] ?? null) : f.comentario }));
 }
 
 /** Reels/publicaciones que tienen envíos (para el filtro). */

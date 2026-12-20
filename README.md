@@ -29,8 +29,10 @@ Instagram ── webhook ──▶ POST /api/webhook/instagram
                              (si no existe o está inactiva: se ignora y queda en el log)
 
   campo "comments"  → ignora tus comentarios → reclama comment_id (único) → ≤ 7 días
-                      → busca regla → POST /{IG_ID}/messages {recipient:{comment_id}}
-                      → POST /{comment_id}/replies (opcional) → envios_dm
+                      → busca regla (sinónimos, coincidencia flexible) → ¿ya la recibió? (no repetir)
+                      → POST /{IG_ID}/messages {recipient:{comment_id}}
+                      → POST /{comment_id}/replies (opcional, variante al azar) → envios_dm
+                      → error temporal de Meta: a la cola de reintentos (revisar-pendientes)
 
   campo "messages"  → eco de tu cuenta (is_echo, dentro de messages): si no lo mandó la app = respondiste a mano → pausa el bot
                       → mensaje de alguien: guarda (mid único) → bot activo y no pausado?
@@ -289,16 +291,28 @@ o si mientras n8n pensaba contestaste tú a mano o pausaste el bot.
 
 ## 5. Alertas (opcional)
 
-Si defines `ALERTA_WEBHOOK_URL` (por ejemplo otro webhook de n8n que te mande un Telegram o un
-correo), la app hace `POST` con:
+Llegan por los canales que configures (puedes usar varios a la vez; sin ninguno, solo quedan en el
+log de Vercel):
+
+| Canal | Variables | Qué hace |
+|---|---|---|
+| Webhook | `ALERTA_WEBHOOK_URL` | `POST` con el JSON de abajo (p. ej. a n8n → Telegram, WhatsApp, Slack…). |
+| Telegram directo | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | Mensaje de tu bot (créalo con @BotFather; el chat id lo da @userinfobot). |
+| Correo | `RESEND_API_KEY`, `ALERTA_EMAIL_PARA` (varios separados por coma), `ALERTA_EMAIL_DE` | Correo por [Resend](https://resend.com). Sin `ALERTA_EMAIL_DE` usa `onboarding@resend.dev`, que solo entrega al correo de tu cuenta de Resend; para otro remitente verifica tu dominio en Resend. |
 
 ```json
 { "tipo": "envio_fallido", "cuenta": "Mi cuenta", "mensaje": "No se pudo mandar el DM…", "fecha": "2026-12-11T18:20:31.123Z" }
 ```
 
-`tipo` es uno de: `token_por_vencer` (< 10 días; nunca para tokens sin caducidad),
-`comentarios_pendientes`, `envio_fallido`, `n8n_fallo`. `cuenta` es el nombre de la cuenta o
-`null`. Sin la variable, las alertas solo quedan en el log de Vercel.
+`tipo` es uno de:
+
+- `envio_fallido`: un DM no salió y ya no se va a reintentar solo (error definitivo, sin respuesta
+  de Meta, o se agotaron los reintentos). Mientras está en la cola no se alerta.
+- `token_invalido`: Meta rechazó el token de la cuenta (código 190 / HTTP 401). Como mucho una
+  alerta cada 6 h por cuenta; el error se ve en Cuentas y se borra solo cuando vuelve a funcionar.
+- `n8n_fallo`, `comentarios_pendientes`, `token_por_vencer` (< 10 días; nunca para tokens sin caducidad).
+
+`cuenta` es el nombre de la cuenta o `null`.
 
 ## 6. Crons
 
@@ -309,9 +323,22 @@ Las dos rutas exigen la cabecera `Authorization: Bearer $CRON_SECRET` (sin ella 
   alertar. Solo sirve si algún día registras un token con fecha: alerta si le quedan menos de
   10 días. Con Unified Login no hay renovación automática.
 - `/api/cron/revisar-pendientes`, **cada 15 min desde n8n** (así funciona en el plan Hobby de
-  Vercel): comentarios en `pendiente` por más de 10 min. Si ya hay un envío
-  exitoso no se reenvía; si siguen dentro de los 7 días se reprocesan (máx. 3 intentos); si no,
-  quedan en `error`. Si encontró alguno, alerta con el resumen.
+  Vercel). Hace dos cosas:
+  1. Comentarios en `pendiente` por más de 10 min (la función murió a mitad). Si ya hay un envío
+     exitoso no se reenvía; si siguen dentro de los 7 días se reprocesan (máx. 3 intentos); si no,
+     quedan en `error`. Si encontró alguno, alerta con el resumen.
+  2. **Cola de reintentos:** DMs que Meta rechazó con un error **temporal** (límite de uso, códigos
+     1/2/4/17/32/613 o HTTP 429). Se reintentan con espera creciente (2 min, 10 min, 30 min, 2 h y
+     6 h; como mucho 5 reintentos y nunca pasados los 7 días). Para respetar los límites de Meta,
+     manda como mucho `REINTENTOS_POR_CORRIDA` (30) por cuenta en cada corrida y, si Meta responde
+     "límite de uso", deja esa cuenta para la siguiente corrida. Con la llamada cada 15 min, la
+     espera real es de al menos 15 min.
+
+  Lo que **no** se reintenta solo: un error sin respuesta de Meta (timeout, red, 5xx sin detalle),
+  porque puede que el DM sí haya llegado y Meta solo permite 1 private reply por comentario; los
+  rechazos definitivos (permiso, usuario no disponible…) y los errores de token. Para esos está
+  el botón **Reintentar** en Envíos (pide confirmación si no se sabe si llegó y nunca manda si ya
+  hay un envío exitoso para ese comentario).
 
 ### Workflow de n8n para revisar-pendientes
 
@@ -364,7 +391,16 @@ curl -H "Authorization: Bearer $CRON_SECRET" https://TU-DOMINIO/api/cron/revisar
     "Aviso" y el detalle.
   - **Filtro por reel:** una regla de un reel solo se dispara en ese reel (nunca en otro ni en
     comentarios sin `media_id`); las globales, en todos.
-- **Envíos:** log de DMs por comentario, filtrable por reel y estado.
+- **Palabras clave:** varias por regla separadas por coma (sinónimos). La coincidencia ignora
+  mayúsculas, acentos, signos y emojis alrededor y letras estiradas ("PIEE!!🔥" = "pie",
+  "pizzzza" = "pizza"), y encuentra la palabra dentro de una frase ("quiero el pie porfa"). Sigue
+  siendo por palabra completa: "info" no coincide con "información" ni "pie" con "piel".
+- **No repetir** (activado por defecto): si la persona ya recibió esa regla por otro comentario,
+  no se le manda otra vez (el comentario queda como `repetido`).
+- **Respuesta pública con variantes:** una por línea; en cada comentario se elige una al azar.
+- **Envíos:** log de DMs por comentario, filtrable por reel y estado. Muestra si está en la cola
+  (y cuándo es el próximo intento), el número de intento y el tipo de error. Botón
+  **Reintentar** en el último envío con error de cada comentario.
 - **Conversaciones:** último mensaje, estado del bot, botón para pausar/reactivar e historial.
 - **Cuentas:** estado del token, vencimiento y URL de n8n (solo lectura; se cambian con
   `npm run cuenta:alta`).
@@ -403,5 +439,4 @@ Para un comentario, cambia `"messaging":[...]` por
 - Cola por conversación: si alguien manda 3 mensajes seguidos, salen 3 llamadas a n8n.
 - Responder fotos/audios (hoy solo mensajes de texto van a n8n).
 - Obtener el username de quien escribe por DM (API de perfil).
-- Alta/edición de cuentas y reintento manual de envíos desde el panel.
 - Rotación de `ENCRYPTION_KEY`.

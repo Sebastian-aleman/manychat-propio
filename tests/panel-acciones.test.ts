@@ -133,7 +133,7 @@ describe("guardar y encender reglas (validaciones del servidor)", () => {
     reglasCuenta = [fila({ id: 1 })];
     const destino = await destinoDe(guardarRegla(form({ palabra_clave: "Guía", mensaje: "Hola {username}", activa: "on", reel_id: "global" })));
     expect(destino).toMatch(/^\/panel\/reglas\/nueva\?error=/);
-    expect(decodeURIComponent(destino)).toContain("Ya hay otra regla global activa");
+    expect(decodeURIComponent(destino)).toContain("La regla global activa");
     expect(crearRegla).not.toHaveBeenCalled();
   });
 

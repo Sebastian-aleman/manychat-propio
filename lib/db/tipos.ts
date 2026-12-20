@@ -7,7 +7,16 @@ export interface Cuenta {
   token_actualizado_en: string | null;
   n8n_webhook_url: string | null;
   activa: boolean;
+  /** Último error de token que devolvió Meta (código 190 / HTTP 401). null = sin problemas. */
+  token_error?: string | null;
+  /** Última vez que se alertó por ese error (para no repetir la alerta). */
+  token_error_en?: string | null;
+  /** Horas que se pausa el bot al contestar a mano. null = PAUSA_BOT_HORAS. */
+  pausa_bot_horas?: number | null;
 }
+
+/** Qué dispara una regla. */
+export type Disparador = "comentario" | "dm" | "historia_respuesta" | "historia_mencion";
 
 export interface Regla {
   id: number;
@@ -21,9 +30,41 @@ export interface Regla {
   /** Archivo adjunto: se manda como link /archivo/<token> (ver lib/archivos.ts). */
   archivo_token?: string | null;
   archivo_nombre?: string | null;
+  /** Sinónimos. Vacío o ausente = solo palabra_clave. */
+  palabras_clave?: string[] | null;
+  /** No mandar esta regla dos veces a la misma persona. */
+  no_repetir?: boolean | null;
+  /** Variantes de la respuesta pública (se elige una al azar). Vacío = respuesta_publica. */
+  respuestas_publicas?: string[] | null;
+  /** Por defecto ["comentario"]. */
+  disparadores?: Disparador[] | null;
+  /** Primero un mensaje con botón; el kit se entrega al tocarlo. */
+  con_boton?: boolean | null;
+  boton_texto?: string | null;
+  boton_mensaje?: string | null;
+  /** Pedir que siga la cuenta antes de entregar el kit (solo con botón). */
+  pedir_seguir?: boolean | null;
+  /** Códigos de los links rastreables /r/<codigo>. */
+  codigo_link?: string | null;
+  codigo_archivo?: string | null;
 }
 
-export type ResultadoComentario = "pendiente" | "sin_coincidencia" | "expirado" | "enviado" | "error";
+export type ResultadoComentario =
+  | "pendiente"
+  | "sin_coincidencia"
+  | "expirado"
+  | "enviado"
+  | "error"
+  /** La persona ya había recibido esta regla (no_repetir). */
+  | "repetido"
+  /** Falló por un error temporal de Meta: la cola lo reintenta en proximo_intento. */
+  | "reintentar";
+
+/** temporal = Meta lo rechazó y se puede reintentar; incierto = no se sabe si llegó; token = token inválido. */
+export type TipoError = "temporal" | "definitivo" | "incierto" | "token";
+
+/** Qué se mandó: la private reply del comentario, el kit tras el botón, o un DM por una regla de mensaje. */
+export type TipoEnvio = "private_reply" | "kit" | "dm";
 
 export interface NuevoComentario {
   cuenta_id: number;
@@ -37,7 +78,8 @@ export interface NuevoComentario {
 
 export interface NuevoEnvio {
   cuenta_id: number;
-  comment_id: string;
+  /** null en los envíos por DM/historia (no vienen de un comentario). */
+  comment_id: string | null;
   media_id: string | null;
   regla_id: number;
   ig_user_id: string | null;
@@ -49,6 +91,10 @@ export interface NuevoEnvio {
   respuesta_publica: string | null;
   respuesta_publica_estado: "omitida" | "enviada" | "error";
   respuesta_publica_error: string | null;
+  /** Número de intento (1 = el primero). */
+  intento?: number;
+  error_tipo?: TipoError | null;
+  tipo?: TipoEnvio;
 }
 
 export interface ComentarioPendiente extends NuevoComentario {
@@ -109,8 +155,21 @@ export interface Repositorio {
    * (comment_id duplicado): en ese caso NO se debe enviar nada.
    */
   reclamarComentario(comentario: NuevoComentario): Promise<boolean>;
-  marcarComentario(commentId: string, resultado: ResultadoComentario, reglaId?: number | null): Promise<void>;
+  marcarComentario(
+    commentId: string,
+    resultado: ResultadoComentario,
+    reglaId?: number | null,
+    proximoIntento?: Date | null,
+  ): Promise<void>;
   registrarEnvio(envio: NuevoEnvio): Promise<void>;
+  /** Datos guardados del comentario (para reintentarlo). */
+  obtenerComentario(commentId: string): Promise<(ComentarioPendiente & { resultado: ResultadoComentario }) | null>;
+  /** Intentos de private reply ya registrados para el comentario (filas de envios_dm). */
+  contarEnvios(commentId: string): Promise<number>;
+  /** ¿La persona ya recibió un DM exitoso de esta regla? (no_repetir) */
+  yaRecibioRegla(cuentaId: number, reglaId: number, igUserId: string): Promise<boolean>;
+  /** Guarda el error de token de la cuenta y cuándo se alertó por última vez (null = sin error). */
+  marcarErrorToken(cuentaId: number, error: string | null, alertadoEn: Date | null): Promise<void>;
 
   // --- cron de pendientes ---
   /** Comentarios en "pendiente" cuya última actualización es anterior a `antesDe`. */
@@ -121,6 +180,10 @@ export interface Repositorio {
    */
   reclamarPendiente(commentId: string, antesDe: Date, intentosVistos: number): Promise<boolean>;
   existeEnvioExitoso(commentId: string): Promise<boolean>;
+  /** Comentarios en "reintentar" cuyo proximo_intento ya llegó. */
+  comentariosParaReintentar(ahora: Date): Promise<ComentarioPendiente[]>;
+  /** Pasa un "reintentar" a "pendiente" (atómico). false si otro proceso lo tomó. */
+  reclamarReintento(commentId: string, intentosVistos: number): Promise<boolean>;
 
   // --- chatbot ---
   obtenerOCrearConversacion(cuentaId: number, igScopedId: string): Promise<Conversacion>;

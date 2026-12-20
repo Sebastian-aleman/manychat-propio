@@ -1,3 +1,4 @@
+import { maxReintentosPorCorrida } from "@/lib/config";
 import type { ComentarioPendiente, Cuenta } from "@/lib/db/tipos";
 import type { Contexto } from "@/lib/dependencias";
 import type { EventoComentario } from "@/lib/instagram/webhook";
@@ -8,7 +9,16 @@ export const PENDIENTE_ATORADO_MS = 10 * 60 * 1000;
 /** Reprocesos máximos antes de darlo por perdido. */
 export const MAX_INTENTOS = 3;
 
-export type AccionPendiente = "reprocesado" | "ya_enviado" | "expirado" | "sin_intentos" | "cuenta_inactiva" | "fallo" | "tomado";
+export type AccionPendiente =
+  | "reprocesado"
+  | "reintentado"
+  | "ya_enviado"
+  | "expirado"
+  | "sin_intentos"
+  | "cuenta_inactiva"
+  | "fallo"
+  | "tomado"
+  | "en_espera";
 
 export interface ResultadoPendiente {
   comment_id: string;
@@ -93,6 +103,63 @@ export async function revisarPendientes(ctx: Contexto): Promise<ResultadoPendien
   }
 
   await alertarResumen(ctx, resultados, cuentas);
+  resultados.push(...(await procesarCola(ctx, cuentas)));
+  return resultados;
+}
+
+/**
+ * Cola de reintentos: comentarios en "reintentar" (Meta los rechazó con un error temporal) cuyo
+ * proximo_intento ya llegó. Respeta los límites de Meta: como mucho REINTENTOS_POR_CORRIDA envíos
+ * por cuenta en cada corrida, y si Meta responde "límite de uso" se deja de mandar a esa cuenta
+ * hasta la siguiente corrida. Nunca reenvía si ya hay un envío exitoso.
+ */
+export async function procesarCola(ctx: Contexto, cuentas = new Map<number, Cuenta | null>()): Promise<ResultadoPendiente[]> {
+  const ahora = ctx.ahora();
+  const maximo = maxReintentosPorCorrida();
+  const enviados = new Map<number, number>();
+  const frenadas = new Set<number>();
+  const resultados: ResultadoPendiente[] = [];
+
+  for (const p of await ctx.repo.comentariosParaReintentar(ahora)) {
+    const anotar = (accion: AccionPendiente, resultado?: string) =>
+      resultados.push({ comment_id: p.comment_id, cuenta_id: p.cuenta_id, accion, resultado });
+    try {
+      if (frenadas.has(p.cuenta_id) || (enviados.get(p.cuenta_id) ?? 0) >= maximo) {
+        anotar("en_espera");
+        continue;
+      }
+      if (!cuentas.has(p.cuenta_id)) cuentas.set(p.cuenta_id, await ctx.repo.obtenerCuentaPorId(p.cuenta_id));
+      const cuenta = cuentas.get(p.cuenta_id) ?? null;
+      if (!(await ctx.repo.reclamarReintento(p.comment_id, p.intentos))) {
+        anotar("tomado");
+        continue;
+      }
+      if (await ctx.repo.existeEnvioExitoso(p.comment_id)) {
+        await ctx.repo.marcarComentario(p.comment_id, "enviado");
+        anotar("ya_enviado");
+        continue;
+      }
+      if (!cuenta || !cuenta.activa) {
+        await ctx.repo.marcarComentario(p.comment_id, "error");
+        anotar("cuenta_inactiva");
+        continue;
+      }
+      enviados.set(p.cuenta_id, (enviados.get(p.cuenta_id) ?? 0) + 1);
+      const r = await ejecutarComentario(aEvento(p, cuenta), {
+        repo: ctx.repo,
+        cliente: ctx.crearCliente(cuenta),
+        cuenta,
+        alertar: ctx.alertar,
+        ahora: ctx.ahora,
+        urlBase: ctx.urlBase,
+      });
+      if (r.tipo === "reintentar" && r.limiteDeUso) frenadas.add(p.cuenta_id);
+      anotar("reintentado", r.tipo);
+    } catch (error) {
+      console.error(`[cola] fallo con ${p.comment_id}`, describirError(error));
+      anotar("fallo", describirError(error));
+    }
+  }
   return resultados;
 }
 

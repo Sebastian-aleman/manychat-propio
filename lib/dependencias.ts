@@ -1,5 +1,5 @@
 import { crearAlertador, type Alertador } from "@/lib/alertas";
-import { alertaWebhookUrl, claveCifrado, configInstagram, configSupabase, pausaBotHoras, urlBasePublica } from "@/lib/config";
+import { alertaEmail, alertaTelegram, alertaWebhookUrl, claveCifrado, configInstagram, configSupabase, pausaBotHoras, urlBasePublica } from "@/lib/config";
 import { crearClienteN8n, type ClienteN8n } from "@/lib/n8n";
 import { crearClienteSupabase, crearRepositorioSupabase } from "@/lib/db/supabase";
 import type { Cuenta, Repositorio } from "@/lib/db/tipos";
@@ -33,7 +33,7 @@ export function obtenerContexto(): Contexto {
   return {
     repo,
     clave,
-    alertar: crearAlertador({ url: alertaWebhookUrl() }),
+    alertar: crearAlertador({ url: alertaWebhookUrl(), telegram: alertaTelegram(), email: alertaEmail() }),
     n8n: crearClienteN8n(),
     pausaBotHoras: pausaBotHoras(),
     esperaEcoMs: 3000,

@@ -23,11 +23,26 @@ describe("formulario de regla", () => {
   it("regla global", () => {
     expect(leerRegla(form({ palabra_clave: " guia ", mensaje: "Hola {username}", reel_id: "global", activa: "on" }))).toEqual({
       palabra_clave: "guia",
+      palabras_clave: ["guia"],
       mensaje: "Hola {username}",
       link: null,
       respuesta_publica: null,
+      respuestas_publicas: [],
+      no_repetir: false,
       reel_id: null,
       activa: true,
+    });
+  });
+  it("sinónimos separados por coma y variantes de respuesta pública por línea", () => {
+    const r = leerRegla(
+      form({ palabra_clave: "Pie, pay ,PIE, receta", mensaje: "x", respuesta_publica: "¡Listo!\n\n Revisa tu DM \n¡Listo!", no_repetir: "on" }),
+    );
+    expect(r).toMatchObject({
+      palabra_clave: "Pie",
+      palabras_clave: ["Pie", "pay", "receta"],
+      respuesta_publica: "¡Listo!",
+      respuestas_publicas: ["¡Listo!", "Revisa tu DM"],
+      no_repetir: true,
     });
   });
   it("reel elegido de la lista, o el ID pegado a mano (que tiene prioridad)", () => {

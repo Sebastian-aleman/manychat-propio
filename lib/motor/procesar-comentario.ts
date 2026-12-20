@@ -2,7 +2,8 @@ import { sinAlertas, type Alertador } from "@/lib/alertas";
 import type { Cuenta, Repositorio } from "@/lib/db/tipos";
 import type { EventoComentario } from "@/lib/instagram/webhook";
 import { ErrorApiInstagram, type ClienteInstagram } from "@/lib/instagram/tipos";
-import { armarMensajeDm, llenarPlantilla } from "./plantilla";
+import { anotarEstadoToken, clasificarError, esLimiteDeUso, proximoReintento } from "./errores";
+import { armarMensajeDm, elegirRespuestaPublica, llenarPlantilla } from "./plantilla";
 import { buscarRegla } from "./reglas";
 
 /** Meta solo permite la private reply hasta 7 días después del comentario. */
@@ -18,6 +19,8 @@ export interface DependenciasMotor {
   ahora?: () => Date;
   /** Base pública de la app para los links de archivos (APP_URL). Sin ella, el DM sale sin el link. */
   urlBase?: string | null;
+  /** Número al azar en [0, 1) para elegir la variante de la respuesta pública. */
+  aleatorio?: () => number;
 }
 
 export type ResultadoProceso =
@@ -25,7 +28,9 @@ export type ResultadoProceso =
   | { tipo: "duplicado" }
   | { tipo: "expirado" }
   | { tipo: "sin_coincidencia" }
+  | { tipo: "repetido"; reglaId: number }
   | { tipo: "enviado"; reglaId: number; mensaje: string; respuestaPublica: "omitida" | "enviada" | "error" }
+  | { tipo: "reintentar"; reglaId: number; error: string; proximoIntento: string; limiteDeUso: boolean }
   | { tipo: "error"; reglaId: number; error: string };
 
 export function describirError(error: unknown): string {
@@ -91,7 +96,12 @@ export async function ejecutarComentario(
     return { tipo: "sin_coincidencia" };
   }
 
-  const vars = { username: evento.username, link: regla.link };
+  // 5. No repetir: la misma persona ya recibió esta regla (por otro comentario).
+  if (regla.no_repetir !== false && evento.autorId && (await repo.yaRecibioRegla(cuenta.id, regla.id, evento.autorId))) {
+    await repo.marcarComentario(evento.commentId, "repetido", regla.id);
+    return { tipo: "repetido", reglaId: regla.id };
+  }
+
   const { texto: mensaje, archivoSinLink } = armarMensajeDm(regla, evento.username, deps.urlBase);
   if (archivoSinLink) {
     console.error(`[motor] la regla ${regla.id} tiene archivo pero falta APP_URL: el DM sale sin el link`);
@@ -101,19 +111,34 @@ export async function ejecutarComentario(
       mensaje: `La regla "${regla.palabra_clave}" tiene un archivo pero falta APP_URL: el DM del comentario ${evento.commentId} salió sin el link de descarga.`,
     });
   }
-  const respuestaPublica = regla.respuesta_publica ? llenarPlantilla(regla.respuesta_publica, vars) : null;
+  const plantillaPublica = elegirRespuestaPublica(regla, deps.aleatorio ?? Math.random);
+  const respuestaPublica = plantillaPublica
+    ? llenarPlantilla(plantillaPublica, { username: evento.username, link: regla.link })
+    : null;
+  const intento = (await repo.contarEnvios(evento.commentId)) + 1;
+  // Un reintento nunca manda una segunda private reply (regla 1 de Meta).
+  if (intento > 1 && (await repo.existeEnvioExitoso(evento.commentId))) {
+    await repo.marcarComentario(evento.commentId, "enviado", regla.id, null);
+    return { tipo: "duplicado" };
+  }
 
-  // 5. Private reply (una sola, sin reintentos automáticos).
+  // 6. Private reply: una por comentario. Si falla, solo se reintenta (más tarde, desde la cola)
+  //    cuando Meta la rechazó con un error temporal: así nunca salen dos.
   let messageId: string | null = null;
   let errorDm: string | null = null;
+  let tipoError: ReturnType<typeof clasificarError> | null = null;
+  let limiteDeUso = false;
   try {
     const r = await cliente.enviarPrivateReply({ igUserId, commentId: evento.commentId, texto: mensaje });
     messageId = r.messageId;
   } catch (error) {
     errorDm = describirError(error);
+    tipoError = clasificarError(error);
+    limiteDeUso = esLimiteDeUso(error);
   }
+  await anotarEstadoToken(deps, tipoError ? { tipo: tipoError, mensaje: errorDm! } : null);
 
-  // 6. Respuesta pública opcional (solo si el DM salió).
+  // 7. Respuesta pública opcional (solo si el DM salió).
   let estadoPublica: "omitida" | "enviada" | "error" = "omitida";
   let errorPublica: string | null = null;
   if (!errorDm && respuestaPublica) {
@@ -126,7 +151,7 @@ export async function ejecutarComentario(
     }
   }
 
-  // 7. Registrar resultado.
+  // 8. Registrar resultado.
   await repo.registrarEnvio({
     cuenta_id: cuenta.id,
     comment_id: evento.commentId,
@@ -141,19 +166,40 @@ export async function ejecutarComentario(
     respuesta_publica: respuestaPublica,
     respuesta_publica_estado: estadoPublica,
     respuesta_publica_error: errorPublica,
+    intento,
+    error_tipo: tipoError,
+    tipo: "private_reply",
   });
-  await repo.marcarComentario(evento.commentId, errorDm ? "error" : "enviado", regla.id);
 
-  if (errorDm) {
+  if (!errorDm) {
+    await repo.marcarComentario(evento.commentId, "enviado", regla.id);
+    return { tipo: "enviado", reglaId: regla.id, mensaje, respuestaPublica: estadoPublica };
+  }
+
+  // 9. Error temporal → a la cola, si quedan reintentos y no se pasa de los 7 días.
+  const proximo = tipoError === "temporal" ? proximoReintento(intento, ahora) : null;
+  const limite7Dias = evento.fecha ? evento.fecha.getTime() + VENTANA_PRIVATE_REPLY_MS : Infinity;
+  if (proximo && proximo.getTime() < limite7Dias) {
+    await repo.marcarComentario(evento.commentId, "reintentar", regla.id, proximo);
+    console.warn(`[motor] ${evento.commentId}: error temporal (intento ${intento}), se reintenta ${proximo.toISOString()}`);
+    return { tipo: "reintentar", reglaId: regla.id, error: errorDm, proximoIntento: proximo.toISOString(), limiteDeUso };
+  }
+
+  await repo.marcarComentario(evento.commentId, "error", regla.id, null);
+  if (tipoError !== "token") {
+    const detalle =
+      tipoError === "incierto"
+        ? " No hubo respuesta de Meta: puede que sí haya llegado. Revísalo antes de usar Reintentar en Envíos."
+        : tipoError === "temporal"
+          ? ` Se agotaron los reintentos (${intento} intentos).`
+          : "";
     await (deps.alertar ?? sinAlertas)({
       tipo: "envio_fallido",
       cuenta: cuenta.nombre,
-      mensaje: `No se pudo mandar el DM del comentario ${evento.commentId} (@${evento.username ?? "?"}): ${errorDm}`,
+      mensaje: `No se pudo mandar el DM del comentario ${evento.commentId} (@${evento.username ?? "?"}): ${errorDm}.${detalle}`,
     });
   }
-
-  if (errorDm) return { tipo: "error", reglaId: regla.id, error: errorDm };
-  return { tipo: "enviado", reglaId: regla.id, mensaje, respuestaPublica: estadoPublica };
+  return { tipo: "error", reglaId: regla.id, error: errorDm };
 }
 
 /**

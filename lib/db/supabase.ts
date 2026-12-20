@@ -6,7 +6,11 @@ const COLUMNAS_CONVERSACION =
   "id, cuenta_id, ig_scoped_id, username, ultimo_mensaje_usuario, ultimo_mensaje_texto, ultimo_mensaje_en, bot_pausado_hasta, bot_activo";
 const COLUMNAS_MENSAJE = "id, cuenta_id, conversacion_id, mid, direccion, origen, texto, estado, error, fecha, creado_en";
 const COLUMNAS_CUENTA =
-  "id, ig_user_id, nombre, token_cifrado, token_expira, token_actualizado_en, n8n_webhook_url, activa";
+  "id, ig_user_id, nombre, token_cifrado, token_expira, token_actualizado_en, n8n_webhook_url, activa, token_error, token_error_en";
+export const COLUMNAS_REGLA_MOTOR =
+  "id, cuenta_id, reel_id, palabra_clave, palabras_clave, mensaje, link, respuesta_publica, respuestas_publicas, no_repetir, activa, archivo_token, archivo_nombre";
+const COLUMNAS_COMENTARIO =
+  "cuenta_id, comment_id, media_id, ig_user_id, username, texto, fecha_comentario, intentos, resultado, creado_en, actualizado_en";
 
 export function crearClienteSupabase(url: string, serviceRoleKey: string): SupabaseClient {
   return createClient(url, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
@@ -41,7 +45,7 @@ export function crearRepositorioSupabase(db: SupabaseClient): Repositorio {
     async reglasActivas(cuentaId): Promise<Regla[]> {
       const { data, error } = await db
         .from("reglas")
-        .select("id, cuenta_id, reel_id, palabra_clave, mensaje, link, respuesta_publica, activa, archivo_token, archivo_nombre")
+        .select(COLUMNAS_REGLA_MOTOR)
         .eq("cuenta_id", cuentaId)
         .eq("activa", true)
         .order("id", { ascending: true });
@@ -56,9 +60,10 @@ export function crearRepositorioSupabase(db: SupabaseClient): Repositorio {
       fallar("reclamarComentario", error);
     },
 
-    async marcarComentario(commentId: string, resultado: ResultadoComentario, reglaId?: number | null) {
+    async marcarComentario(commentId: string, resultado: ResultadoComentario, reglaId?: number | null, proximoIntento?: Date | null) {
       const cambios: Record<string, unknown> = { resultado };
       if (reglaId !== undefined) cambios.regla_id = reglaId;
+      if (proximoIntento !== undefined) cambios.proximo_intento = proximoIntento?.toISOString() ?? null;
       const { error } = await db.from("comentarios_procesados").update(cambios).eq("comment_id", commentId);
       if (error) fallar("marcarComentario", error);
     },
@@ -66,6 +71,42 @@ export function crearRepositorioSupabase(db: SupabaseClient): Repositorio {
     async registrarEnvio(envio: NuevoEnvio) {
       const { error } = await db.from("envios_dm").insert(envio);
       if (error) fallar("registrarEnvio", error);
+    },
+
+    async obtenerComentario(commentId) {
+      const { data, error } = await db.from("comentarios_procesados").select(COLUMNAS_COMENTARIO).eq("comment_id", commentId).maybeSingle();
+      if (error) fallar("obtenerComentario", error);
+      return (data as (ComentarioPendiente & { resultado: ResultadoComentario }) | null) ?? null;
+    },
+
+    async contarEnvios(commentId) {
+      const { count, error } = await db
+        .from("envios_dm")
+        .select("id", { count: "exact", head: true })
+        .eq("comment_id", commentId)
+        .eq("tipo", "private_reply");
+      if (error) fallar("contarEnvios", error);
+      return count ?? 0;
+    },
+
+    async yaRecibioRegla(cuentaId, reglaId, igUserId) {
+      const { count, error } = await db
+        .from("envios_dm")
+        .select("id", { count: "exact", head: true })
+        .eq("cuenta_id", cuentaId)
+        .eq("regla_id", reglaId)
+        .eq("ig_user_id", igUserId)
+        .eq("estado", "enviado");
+      if (error) fallar("yaRecibioRegla", error);
+      return (count ?? 0) > 0;
+    },
+
+    async marcarErrorToken(cuentaId, mensaje, alertadoEn) {
+      const { error } = await db
+        .from("cuentas")
+        .update({ token_error: mensaje, token_error_en: alertadoEn?.toISOString() ?? null })
+        .eq("id", cuentaId);
+      if (error) fallar("marcarErrorToken", error);
     },
 
     // --- cron de pendientes ---
@@ -91,6 +132,30 @@ export function crearRepositorioSupabase(db: SupabaseClient): Repositorio {
         .lt("actualizado_en", antesDe.toISOString())
         .select("comment_id");
       if (error) fallar("reclamarPendiente", error);
+      return (data ?? []).length === 1;
+    },
+
+    async comentariosParaReintentar(ahora) {
+      const { data, error } = await db
+        .from("comentarios_procesados")
+        .select(COLUMNAS_COMENTARIO)
+        .eq("resultado", "reintentar")
+        .lte("proximo_intento", ahora.toISOString())
+        .order("proximo_intento", { ascending: true })
+        .limit(200);
+      if (error) fallar("comentariosParaReintentar", error);
+      return (data ?? []) as ComentarioPendiente[];
+    },
+
+    async reclamarReintento(commentId, intentosVistos) {
+      const { data, error } = await db
+        .from("comentarios_procesados")
+        .update({ resultado: "pendiente", intentos: intentosVistos + 1, proximo_intento: null })
+        .eq("comment_id", commentId)
+        .eq("resultado", "reintentar")
+        .eq("intentos", intentosVistos)
+        .select("comment_id");
+      if (error) fallar("reclamarReintento", error);
       return (data ?? []).length === 1;
     },
 

@@ -77,6 +77,12 @@ describe("revisarChoques", () => {
     expect(revisarChoques(r({ id: 2, activa: false }), [r({ id: 1 })])).toEqual([]);
     expect(revisarChoques(r({ id: 1 }), [r({ id: 1 })])).toEqual([]);
   });
+  it("compara todos los sinónimos de las dos reglas", () => {
+    const p = revisarChoques(r({ id: null, palabra_clave: "pie", palabras_clave: ["pie", "pay"] }), [
+      r({ id: 1, palabra_clave: "receta", palabras_clave: ["receta", "PAAY"] }),
+    ]);
+    expect(soloErrores(p)[0].texto).toContain('"pay"');
+  });
   it("una palabra dentro de otra: aviso con la que gana", () => {
     const p = revisarChoques(r({ id: null, palabra_clave: "guia gratis" }), [r({ id: 1, palabra_clave: "guia" })]);
     expect(soloErrores(p)).toEqual([]);

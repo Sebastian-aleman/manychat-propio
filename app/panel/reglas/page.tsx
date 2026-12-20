@@ -2,6 +2,8 @@ import { Suspense } from "react";
 import { requerirAdmin } from "@/lib/auth";
 import { type ReglaPanel, listarReglas } from "@/lib/db/panel";
 import { contextoPanel, recortar } from "@/lib/panel";
+import { variantesPublicas } from "@/lib/motor/plantilla";
+import { clavesDe } from "@/lib/motor/reglas";
 import { revisarChoques, revisarContenido } from "@/lib/validar-regla";
 import { actualizarReels, alternarRegla, eliminarRegla } from "./acciones";
 import { DescripcionReel, MiniaturaRegla } from "./reels";
@@ -53,9 +55,16 @@ function TarjetaRegla({ regla: r, reglas, cuentaId }: { regla: ReglaPanel; regla
         </div>
         <div className="min-w-0 flex-1">
           <div className="mb-1 flex flex-wrap items-center gap-2">
-            <Insignia tono="azul">{r.palabra_clave}</Insignia>
+            {clavesDe(r).map((c) => (
+              <Insignia key={c} tono="azul">
+                {c}
+              </Insignia>
+            ))}
             <Insignia tono={r.activa ? "verde" : "gris"}>{r.activa ? "Activa" : "Apagada"}</Insignia>
-            {r.respuesta_publica && <Insignia>+ respuesta pública</Insignia>}
+            {variantesPublicas(r).length > 0 && (
+              <Insignia>+ respuesta pública{variantesPublicas(r).length > 1 ? ` (${variantesPublicas(r).length} variantes)` : ""}</Insignia>
+            )}
+            {r.no_repetir === false && <Insignia tono="ambar">repite</Insignia>}
             {problemas.length > 0 && <Insignia tono={hayError ? "rojo" : "ambar"}>{hayError ? "⚠ Revisar" : "Aviso"}</Insignia>}
             {r.archivo_nombre && (
               <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full bg-violet-100 px-2 py-0.5 text-xs font-medium text-violet-800">

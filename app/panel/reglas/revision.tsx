@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { separarPalabrasClave } from "@/lib/motor/normalizar";
 import { type Problema, type ReglaComparable, revisarChoques, revisarContenido } from "@/lib/validar-regla";
 
 const ETIQUETAS: Record<Problema["campo"], string> = {
@@ -41,9 +42,20 @@ export function RevisionRegla({
       const tieneArchivo = archivoNuevo || (tieneArchivoActual && fd.get("quitar_archivo") !== "on");
       const reel = txt("reel_id");
       const reelId = txt("reel_id_manual") ?? (reel && reel !== "global" ? reel : null);
+      const palabras = separarPalabrasClave(txt("palabra_clave") ?? "");
+      const variantes = (txt("respuesta_publica") ?? "").split(/\r?\n/).map((v) => v.trim()).filter(Boolean);
       const lista = [
-        ...revisarContenido({ mensaje: txt("mensaje") ?? "", respuesta_publica: txt("respuesta_publica"), link: txt("link"), tieneArchivo }),
-        ...revisarChoques({ id, palabra_clave: txt("palabra_clave") ?? "", reel_id: reelId, activa: fd.get("activa") === "on" }, otras),
+        ...revisarContenido({
+          mensaje: txt("mensaje") ?? "",
+          respuesta_publica: variantes[0] ?? null,
+          respuestas_publicas: variantes,
+          link: txt("link"),
+          tieneArchivo,
+        }),
+        ...revisarChoques(
+          { id, palabra_clave: palabras[0] ?? "", palabras_clave: palabras, reel_id: reelId, activa: fd.get("activa") === "on" },
+          otras,
+        ),
       ];
       // Los errores bloquean el envío en el navegador (mensaje nativo en el campo).
       for (const nombre of ["palabra_clave", "mensaje", "respuesta_publica"] as const) {

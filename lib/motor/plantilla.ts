@@ -55,3 +55,21 @@ export function armarMensajeDm(
   }
   return { texto, archivoSinLink: tieneArchivo && !url };
 }
+
+/** Variantes de la respuesta pública (las vacías no cuentan). */
+export function variantesPublicas(regla: Pick<Regla, "respuesta_publica" | "respuestas_publicas">): string[] {
+  const lista = (regla.respuestas_publicas ?? []).map((v) => v.trim()).filter(Boolean);
+  if (lista.length) return lista;
+  return regla.respuesta_publica?.trim() ? [regla.respuesta_publica.trim()] : [];
+}
+
+/** Elige una variante al azar (`aleatorio` en [0, 1)). null si la regla no tiene respuesta pública. */
+export function elegirRespuestaPublica(
+  regla: Pick<Regla, "respuesta_publica" | "respuestas_publicas">,
+  aleatorio: () => number,
+): string | null {
+  const lista = variantesPublicas(regla);
+  if (!lista.length) return null;
+  const i = Math.min(lista.length - 1, Math.floor(aleatorio() * lista.length));
+  return lista[i];
+}

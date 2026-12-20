@@ -301,3 +301,40 @@ puntos 3, 19, 21, 27 y 58.
     el evento solo aplican las reglas globales.
 83. **Corchetes en la respuesta pública** también son error, con las mismas variables válidas.
 
+## Fase 7 (mejoras, fase 2): motor
+
+84. **Coincidencia flexible simétrica.** Se normaliza igual la palabra clave y el comentario
+    (`normalizarFlexible`): vocales repetidas → una; 3+ consonantes iguales → dos; letras
+    repetidas al final → una. Así "PIEE" = "pie" y "pizzzza" = "pizza", pero "perro" ≠ "pero"
+    (colapsar todas las dobles habría dado falsos positivos). Sigue siendo por palabra completa:
+    "dentro de frases" = en cualquier parte del comentario, no dentro de otra palabra.
+85. **Sinónimos en `reglas.palabras_clave` (text[])**; `palabra_clave` se queda como la principal
+    (la primera) para no romper nada que la lea. Las reglas viejas se copian a la lista en la
+    migración. Los choques se comparan entre todos los sinónimos.
+86. **No repetir activado por defecto** (también para las reglas que ya existían): es lo pedido y
+    evita mandar el mismo kit varias veces. Se mira en `envios_dm` (mismo `regla_id` e
+    `ig_user_id`, estado enviado). Un envío fallido no cuenta. El comentario queda `repetido` y no
+    se publica respuesta pública.
+87. **Variantes de la respuesta pública en `respuestas_publicas` (text[])**; `respuesta_publica`
+    guarda la primera. Se elige con `Math.random` (inyectable en tests).
+88. **Qué se reintenta solo.** Solo los errores que Meta devuelve como temporales (códigos 1, 2, 4,
+    17, 32, 613 o HTTP 429): ahí Meta rechazó la petición, no se mandó nada y reintentar no rompe
+    "1 private reply por comentario". Un timeout, un error de red o un 5xx sin el error de la
+    Graph API son **inciertos** (el DM pudo llegar): no se reintentan solos y la alerta lo dice.
+    Antes de cada reintento se vuelve a comprobar que no haya un envío exitoso.
+89. **La cola vive en `comentarios_procesados`** (`resultado = 'reintentar'` + `proximo_intento`)
+    y la procesa la misma ruta `revisar-pendientes` que ya llama n8n cada 15 min: no hace falta otro
+    cron. Esperas: 2, 10, 30, 120 y 360 min (5 reintentos). Cada intento es una fila de
+    `envios_dm` con `intento`.
+90. **Límites de Meta sin inventar números.** No se fija una tasa "oficial": se limita a
+    `REINTENTOS_POR_CORRIDA` (30) envíos por cuenta en cada corrida y, ante un error de límite de
+    uso, esa cuenta espera a la siguiente corrida.
+91. **Alertas:** se alerta cuando el envío ya no se va a reintentar (no en cada intento). El error
+    de token se guarda en `cuentas.token_error` y se alerta como mucho cada 6 h
+    (`token_error_en` = última alerta); se limpia con el siguiente envío exitoso.
+92. **Canales de alerta:** webhook (ya existía), Telegram directo y correo por Resend (lo más
+    simple: una llamada HTTP, sin SMTP). Todos opcionales y en paralelo; uno caído no afecta a los
+    demás.
+93. **Firma y duplicados (punto 10):** ya existían (`lib/firma.ts`, `comment_id` y `mid` únicos);
+    se agregaron pruebas de un webhook repetido.
+

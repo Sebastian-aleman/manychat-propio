@@ -60,6 +60,27 @@ export function alertaWebhookUrl(): string | undefined {
   return opcional("ALERTA_WEBHOOK_URL");
 }
 
+/** Telegram directo para alertas (opcional): token del bot (@BotFather) y chat. */
+export function alertaTelegram(): { token: string; chatId: string } | undefined {
+  const token = opcional("TELEGRAM_BOT_TOKEN");
+  const chatId = opcional("TELEGRAM_CHAT_ID");
+  return token && chatId ? { token, chatId } : undefined;
+}
+
+/** Alertas por correo con Resend (opcional). */
+export function alertaEmail(): { apiKey: string; para: string; de: string } | undefined {
+  const apiKey = opcional("RESEND_API_KEY");
+  const para = opcional("ALERTA_EMAIL_PARA");
+  if (!apiKey || !para) return undefined;
+  return { apiKey, para, de: opcional("ALERTA_EMAIL_DE") ?? "ManyChat propio <onboarding@resend.dev>" };
+}
+
+/** Envíos máximos por cuenta en cada corrida de la cola de reintentos. Default 30. */
+export function maxReintentosPorCorrida(): number {
+  const n = Number(opcional("REINTENTOS_POR_CORRIDA"));
+  return Number.isInteger(n) && n > 0 ? n : 30;
+}
+
 /** Horas que se pausa el bot en una conversación cuando contestas a mano. Default 12. */
 export function pausaBotHoras(): number {
   const n = Number(opcional("PAUSA_BOT_HORAS"));
