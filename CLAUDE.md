@@ -20,7 +20,8 @@ Reemplazo propio de ManyChat para Instagram, con la API oficial de Meta:
 - API: **Instagram API with Unified Login** (`https://graph.facebook.com/{IG_API_VERSION}`, host
   configurable con `IG_API_BASE_URL`). La app de Meta es nueva: Meta ya no ofrece "Instagram API
   with Instagram Login" (`graph.instagram.com`), así que no usar nada de esa variante
-  (`refresh_access_token`, scopes `instagram_business_*`, `/me`).
+  (`refresh_access_token`, scopes `instagram_business_*`, `/me` de Instagram). Conectar cuentas
+  desde el panel usa Facebook Login for Business (`/me/accounts` de la Graph API de Facebook).
   No fijar una versión en el código ni en la documentación: se configura con `IG_API_VERSION`.
 - Permisos: `instagram_basic`, `instagram_manage_messages`, `instagram_manage_comments`.
 - `IG_APP_SECRET` = secreto de la **app de Meta** (Configuración de la app > Básica); valida
@@ -50,6 +51,9 @@ lib/db/                                Repositorio (interfaz, Supabase, memoria)
 lib/dependencias.ts                    Contexto real (repo, clientes, alertas, n8n, reloj)
 lib/auth.ts                            requerirAdmin() / esAdmin()
 lib/alta-cuenta.ts                     Lógica del alta: valida el token con GET /{IG_ID}?fields=id,username
+lib/conectar-cuentas.ts                Guardar cuentas del login de Meta (app/api/meta/conectar y callback)
+lib/chatbot/responder-manual.ts        Responder desde el panel (24 h, pausa el bot)
+lib/motor/errores.ts                   Clasificar errores de Meta (temporal/incierto/token) y cola de reintentos
 scripts/alta-cuenta.mts                npm run cuenta:alta (registra cuenta y token cifrado, sin caducidad)
 tests/                                 Tests con payloads de ejemplo y fixtures
 ```

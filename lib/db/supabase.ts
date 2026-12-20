@@ -3,10 +3,10 @@ import type { ComentarioPendiente, Conversacion, Mensaje, Cuenta, NuevoComentari
 
 const VIOLACION_UNIQUE = "23505";
 const COLUMNAS_CONVERSACION =
-  "id, cuenta_id, ig_scoped_id, username, ultimo_mensaje_usuario, ultimo_mensaje_texto, ultimo_mensaje_en, bot_pausado_hasta, bot_activo";
+  "id, cuenta_id, ig_scoped_id, username, ultimo_mensaje_usuario, ultimo_mensaje_texto, ultimo_mensaje_en, bot_pausado_hasta, bot_activo, nombre, foto_url, sigue_cuenta, perfil_actualizado_en";
 const COLUMNAS_MENSAJE = "id, cuenta_id, conversacion_id, mid, direccion, origen, texto, estado, error, fecha, creado_en";
 const COLUMNAS_CUENTA =
-  "id, ig_user_id, nombre, token_cifrado, token_expira, token_actualizado_en, n8n_webhook_url, activa, token_error, token_error_en";
+  "id, ig_user_id, nombre, token_cifrado, token_expira, token_actualizado_en, n8n_webhook_url, activa, token_error, token_error_en, pausa_bot_horas, username";
 export const COLUMNAS_REGLA_MOTOR =
   "id, cuenta_id, reel_id, palabra_clave, palabras_clave, mensaje, link, respuesta_publica, respuestas_publicas, no_repetir, activa, archivo_token, archivo_nombre";
 const COLUMNAS_COMENTARIO =
@@ -238,7 +238,7 @@ export function crearRepositorioSupabase(db: SupabaseClient): Repositorio {
       if (eco.texto) {
         consultas.push(
           db.from("mensajes").select("id", { count: "exact", head: true })
-            .eq("cuenta_id", cuentaId).eq("direccion", "saliente").eq("origen", "bot")
+            .eq("cuenta_id", cuentaId).eq("direccion", "saliente").in("origen", ["bot", "panel"])
             .eq("texto", eco.texto).gte("creado_en", desde),
           db.from("envios_dm").select("id", { count: "exact", head: true })
             .eq("cuenta_id", cuentaId).eq("mensaje", eco.texto).gte("creado_en", desde),

@@ -11,6 +11,15 @@ export interface Media {
   timestamp: string | null;
 }
 
+/** Perfil de quien escribe por DM (API de perfil de usuario de Instagram). */
+export interface PerfilUsuario {
+  username: string | null;
+  nombre: string | null;
+  foto: string | null;
+  /** is_user_follow_business: ¿sigue a la cuenta? null si Meta no lo devolvió. */
+  sigueCuenta: boolean | null;
+}
+
 /** Contrato del cliente de la API de Instagram. Implementado en ./client.ts; en tests se mockea. */
 export interface ClienteInstagram {
   /** Private reply: POST /{igUserId}/messages con recipient.comment_id. */
@@ -35,6 +44,12 @@ export interface ClienteInstagram {
    * publicaciones y reels de la cuenta (más recientes primero).
    */
   listarMedia(params: { igUserId: string; limite?: number }): Promise<Media[]>;
+
+  /**
+   * GET /{igsid}?fields=name,username,profile_pic,is_user_follow_business: perfil de alguien que le
+   * escribió a la cuenta (solo funciona con personas que iniciaron la conversación).
+   */
+  obtenerPerfil(params: { igsid: string }): Promise<PerfilUsuario>;
 }
 
 /** Error de la Graph API con los datos que Meta devuelve en `error`. */

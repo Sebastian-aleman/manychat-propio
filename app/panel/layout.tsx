@@ -39,7 +39,19 @@ export default async function PanelLayout({ children }: { children: React.ReactN
         <NavPanel secciones={SECCIONES} />
       </header>
       <main className="mx-auto max-w-4xl px-4 py-6">
-        {actual ? children : <p className="text-slate-600">No hay cuentas. Da de alta la tuya con <code>npm run cuenta:alta</code>.</p>}
+        {actual ? (
+          children
+        ) : (
+          <div className="flex flex-col items-start gap-3 text-slate-600">
+            <p>Todavía no hay cuentas.</p>
+            <a href="/api/meta/conectar" className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-700">
+              Conectar con Facebook
+            </a>
+            <p className="text-xs">
+              O da de alta la tuya con <code>npm run cuenta:alta</code> (ver README).
+            </p>
+          </div>
+        )}
       </main>
     </div>
   );

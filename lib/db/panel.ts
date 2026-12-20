@@ -13,6 +13,10 @@ export interface CuentaPanel {
   token_actualizado_en: string | null;
   n8n_webhook_url: string | null;
   activa: boolean;
+  token_error: string | null;
+  pausa_bot_horas: number | null;
+  username: string | null;
+  conectada_con: "suat" | "facebook_login";
 }
 
 export interface EnvioPanel {
@@ -56,7 +60,9 @@ export async function listarCuentas(db: SupabaseClient): Promise<CuentaPanel[]> 
     "listarCuentas",
     await db
       .from("cuentas")
-      .select("id, ig_user_id, nombre, token_cifrado, token_expira, token_actualizado_en, n8n_webhook_url, activa")
+      .select(
+        "id, ig_user_id, nombre, token_cifrado, token_expira, token_actualizado_en, n8n_webhook_url, activa, token_error, pausa_bot_horas, username, conectada_con",
+      )
       .neq("ig_user_id", "MIGRAR")
       .order("id"),
   ) as Array<CuentaPanel & { token_cifrado: string | null }>;
@@ -131,7 +137,7 @@ export async function reelsConEnvios(db: SupabaseClient, cuentaId: number): Prom
 
 // --- conversaciones ---
 const COLUMNAS_CONVERSACION =
-  "id, cuenta_id, ig_scoped_id, username, ultimo_mensaje_usuario, ultimo_mensaje_texto, ultimo_mensaje_en, bot_pausado_hasta, bot_activo";
+  "id, cuenta_id, ig_scoped_id, username, ultimo_mensaje_usuario, ultimo_mensaje_texto, ultimo_mensaje_en, bot_pausado_hasta, bot_activo, nombre, foto_url, sigue_cuenta, perfil_actualizado_en";
 
 export async function listarConversaciones(db: SupabaseClient, cuentaId: number): Promise<Conversacion[]> {
   return revisar(
@@ -160,9 +166,21 @@ export async function mensajesDeConversacion(db: SupabaseClient, conversacionId:
       .select("id, cuenta_id, conversacion_id, mid, direccion, origen, texto, estado, error, fecha, creado_en")
       .eq("conversacion_id", conversacionId)
       .order("fecha", { ascending: false })
-      .limit(200),
+      .order("id", { ascending: false })
+      .limit(1000),
   ) as Mensaje[];
   return filas.reverse();
+}
+
+export interface CambiosCuenta {
+  nombre?: string;
+  n8n_webhook_url?: string | null;
+  pausa_bot_horas?: number | null;
+  activa?: boolean;
+}
+
+export async function actualizarCuenta(db: SupabaseClient, id: number, cambios: CambiosCuenta): Promise<void> {
+  revisar("actualizarCuenta", await db.from("cuentas").update(cambios).eq("id", id));
 }
 
 /** Reactivar = bot_activo y sin pausa temporal. Pausar = bot_activo false (hasta reactivarlo). */

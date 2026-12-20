@@ -13,6 +13,7 @@ export interface Cuenta {
   token_error_en?: string | null;
   /** Horas que se pausa el bot al contestar a mano. null = PAUSA_BOT_HORAS. */
   pausa_bot_horas?: number | null;
+  username?: string | null;
 }
 
 /** Qué dispara una regla. */
@@ -113,12 +114,26 @@ export interface Conversacion {
   ultimo_mensaje_en: string | null;
   bot_pausado_hasta: string | null;
   bot_activo: boolean;
+  nombre?: string | null;
+  foto_url?: string | null;
+  /** ¿Sigue a la cuenta? (is_user_follow_business). null = no se sabe. */
+  sigue_cuenta?: boolean | null;
+  perfil_actualizado_en?: string | null;
 }
 
 export type CambiosConversacion = Partial<
   Pick<
     Conversacion,
-    "username" | "ultimo_mensaje_usuario" | "ultimo_mensaje_texto" | "ultimo_mensaje_en" | "bot_pausado_hasta" | "bot_activo"
+    | "username"
+    | "ultimo_mensaje_usuario"
+    | "ultimo_mensaje_texto"
+    | "ultimo_mensaje_en"
+    | "bot_pausado_hasta"
+    | "bot_activo"
+    | "nombre"
+    | "foto_url"
+    | "sigue_cuenta"
+    | "perfil_actualizado_en"
   >
 >;
 
@@ -129,7 +144,8 @@ export interface NuevoMensaje {
   conversacion_id: number;
   mid: string | null;
   direccion: "entrante" | "saliente";
-  origen: "usuario" | "bot" | "manual";
+  /** manual = escrito por ti desde Instagram; panel = escrito por ti desde el panel. */
+  origen: "usuario" | "bot" | "manual" | "panel";
   texto: string | null;
   estado: EstadoMensaje;
   error?: string | null;

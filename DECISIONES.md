@@ -338,3 +338,32 @@ puntos 3, 19, 21, 27 y 58.
 93. **Firma y duplicados (punto 10):** ya existían (`lib/firma.ts`, `comment_id` y `mid` únicos);
     se agregaron pruebas de un webhook repetido.
 
+## Fase 8 (mejoras, fase 3): conversaciones y cuentas
+
+94. **Perfil con la API de perfil de usuario de mensajería** (`GET /{IGSID}?fields=name,username,
+    profile_pic,is_user_follow_business`). Según la documentación de Meta solo funciona con
+    personas que le escribieron a la cuenta; falta confirmarlo en una prueba real. Se pide en
+    paralelo con la respuesta del bot (no la retrasa), como mucho una vez cada 24 h por
+    conversación (la URL de la foto caduca). Si falla se anota la hora igual para no pedirlo en
+    cada mensaje y el panel muestra el ID.
+95. **Responder desde el panel** usa `POST /{IG_ID}/messages` con `recipient.id` y solo dentro de
+    las 24 h (regla 3). Meta tiene la etiqueta `HUMAN_AGENT` para responder hasta 7 días, pero
+    exige un permiso aparte aprobado en revisión: no se usa. El mensaje se guarda con
+    `origen = 'panel'` antes de enviar, así su eco se reconoce como de la app y no cuenta como
+    "respuesta desde Instagram"; al enviar se pausa el bot igual que al contestar desde Instagram.
+    Para n8n se sigue mandando como `manual` (el contrato no cambia).
+96. **Pausa por cuenta** en `cuentas.pausa_bot_horas` (1–720); null = `PAUSA_BOT_HORAS`.
+97. **Conectar cuentas con Facebook Login for Business** (no Instagram Login, que ya no existe para
+    esta app). `/me/accounts` es de la Graph API de **Facebook** (páginas del usuario), no el `/me`
+    de Instagram Login que prohíbe la guía; el guardia de tests permite
+    `instagram_business_account` (campo de la página) pero sigue prohibiendo los scopes
+    `instagram_business_*`. Se canjea el code por un token de larga duración y se guarda el token
+    de cada página con Instagram (no caduca), cifrado, con `token_expira = null`.
+98. **State del login** aleatorio en cookie httpOnly de 10 min (path `/api/meta`) y comparación en
+    tiempo constante. Las dos rutas exigen la sesión de admin.
+99. **Sin suscripción automática al webhook.** No está confirmado qué llamada de suscripción de
+    página necesita cada cuenta con Unified Login; se deja como paso manual (README 2.6) en vez
+    de inventarla.
+100. **Reconectar una cuenta que ya existe** solo cambia token, username y página: conserva
+     nombre, n8n, activa y todos sus datos (reglas, envíos, conversaciones van por `cuenta_id`).
+

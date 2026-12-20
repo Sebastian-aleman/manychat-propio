@@ -186,7 +186,7 @@ export class RepositorioMemoria implements Repositorio {
           (m) =>
             m.cuenta_id === cuentaId &&
             m.direccion === "saliente" &&
-            m.origen === "bot" &&
+            (m.origen === "bot" || m.origen === "panel") &&
             m.texto === eco.texto &&
             m.creado_en >= desde,
         ) ||

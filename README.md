@@ -201,6 +201,37 @@ con acceso avanzado a los tres permisos (revisión de la app de Meta).
 
 ## 3. Dar de alta tu cuenta
 
+Hay dos formas. Las dos guardan el token cifrado y sin caducidad, y puedes mezclarlas.
+
+### 3.1 Desde el panel con el login de Meta (recomendado para clientes)
+
+1. En la app de Meta agrega el producto **Inicio de sesión con Facebook para empresas**
+   (*Facebook Login for Business*) y en su configuración pon como **URI de redireccionamiento de
+   OAuth válido**: `https://TU-DOMINIO/api/meta/callback` (debe coincidir exacto con `APP_URL`).
+2. Opcional: crea una **configuración** del login con los permisos de abajo y copia su ID a
+   `META_LOGIN_CONFIG_ID`. Sin ella se piden los permisos con `scope` (sirve en modo desarrollo).
+3. Variables en Vercel: `META_APP_ID` (ID de la app, Configuración > Básica), `IG_APP_SECRET`
+   (ya la tienes) y `APP_URL`.
+4. En **Cuentas** toca **Conectar con Facebook**, entra con la cuenta de Facebook que administra
+   la página vinculada al Instagram profesional y elige las páginas. Vuelves al panel con las
+   cuentas guardadas.
+
+Permisos que pide: `instagram_basic`, `instagram_manage_messages`, `instagram_manage_comments`,
+`pages_show_list`, `pages_read_engagement` y `business_management`. Se guarda el **token de la
+página** obtenido con un token de usuario de larga duración (no caduca mientras no cambies la
+contraseña ni quites el acceso). Si la cuenta ya existía, solo se renueva el token: conserva sus
+reglas, su n8n y sus ajustes.
+
+> **Clientes:** mientras la app esté en modo desarrollo, solo pueden conectar cuentas las personas
+> con rol en la app (administrador, desarrollador o evaluador). Para cuentas de clientes sin rol,
+> Meta exige pasar la **revisión de la app** (App Review) de esos permisos y la verificación del
+> negocio. Además, cada cuenta nueva debe quedar suscrita al webhook (paso 2.6).
+
+En **Cuentas** también editas por cuenta el nombre, la **URL de n8n**, las horas de pausa del bot
+y si está activa.
+
+### 3.2 Con el script (token de usuario del sistema)
+
 Con `.env.local` completo (`SUPABASE_*`, `ENCRYPTION_KEY`, `IG_API_VERSION`) y el token del
 usuario del sistema (paso 2.4):
 
@@ -401,9 +432,14 @@ curl -H "Authorization: Bearer $CRON_SECRET" https://TU-DOMINIO/api/cron/revisar
 - **Envíos:** log de DMs por comentario, filtrable por reel y estado. Muestra si está en la cola
   (y cuándo es el próximo intento), el número de intento y el tipo de error. Botón
   **Reintentar** en el último envío con error de cada comentario.
-- **Conversaciones:** último mensaje, estado del bot, botón para pausar/reactivar e historial.
-- **Cuentas:** estado del token, vencimiento y URL de n8n (solo lectura; se cambian con
-  `npm run cuenta:alta`).
+- **Conversaciones:** foto, @usuario y nombre de cada persona (API de perfil de usuario de
+  Instagram, se refresca cada 24 h o con "Actualizar perfil"), si te sigue, el hilo completo y una
+  caja para **responder desde el panel**. Solo deja enviar dentro de las 24 h desde el último
+  mensaje de la persona (regla de Meta) y, al enviar, **pausa el bot** de esa conversación las
+  horas configuradas en la cuenta (o `PAUSA_BOT_HORAS`). Lo mismo pasa si contestas desde la app de
+  Instagram. Botón para pausar/reactivar el bot a mano.
+- **Cuentas:** conectar con Facebook (3.1), estado del token (incluido si Meta lo rechazó), y por
+  cuenta: nombre, URL de n8n, horas de pausa y activa/inactiva.
 
 Si tienes varias cuentas, arriba aparece un selector.
 
@@ -438,5 +474,4 @@ Para un comentario, cambia `"messaging":[...]` por
   (DECISIONES 69), forma exacta del payload (68) y envío con `POST /{ig_user_id}/messages` (60).
 - Cola por conversación: si alguien manda 3 mensajes seguidos, salen 3 llamadas a n8n.
 - Responder fotos/audios (hoy solo mensajes de texto van a n8n).
-- Obtener el username de quien escribe por DM (API de perfil).
 - Rotación de `ENCRYPTION_KEY`.

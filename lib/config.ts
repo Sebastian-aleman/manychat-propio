@@ -110,3 +110,19 @@ export function urlBasePublica(): string | null {
   const vercel = opcional("VERCEL_PROJECT_PRODUCTION_URL");
   return appUrl() ?? (vercel ? `https://${vercel.replace(/^https?:\/\//, "").replace(/\/+$/, "")}` : null);
 }
+
+/**
+ * Conectar cuentas desde el panel (Facebook Login for Business). Requiere META_APP_ID, IG_APP_SECRET
+ * y APP_URL (la redirección es APP_URL/api/meta/callback). META_LOGIN_CONFIG_ID es opcional.
+ */
+export function configLoginMeta(): { appId: string; appSecret: string; redirectUri: string; configId?: string } | null {
+  const appId = opcional("META_APP_ID");
+  const appSecret = appSecret_();
+  const base = appUrl();
+  if (!appId || !appSecret || !base) return null;
+  return { appId, appSecret, redirectUri: `${base}/api/meta/callback`, configId: opcional("META_LOGIN_CONFIG_ID") };
+}
+
+function appSecret_(): string | undefined {
+  return opcional("IG_APP_SECRET");
+}

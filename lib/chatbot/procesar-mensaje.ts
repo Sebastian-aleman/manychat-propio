@@ -42,8 +42,44 @@ function pausado(conv: Conversacion, ahora: Date): boolean {
   return Boolean(conv.bot_pausado_hasta && new Date(conv.bot_pausado_hasta) > ahora);
 }
 
-function horasDespues(ahora: Date, horas: number): string {
+export function horasDespues(ahora: Date, horas: number): string {
   return new Date(ahora.getTime() + horas * 3600 * 1000).toISOString();
+}
+
+/** Horas de pausa al contestar a mano: las de la cuenta o, si no tiene, PAUSA_BOT_HORAS. */
+export function horasDePausa(cuenta: Cuenta, porDefecto: number): number {
+  return cuenta.pausa_bot_horas && cuenta.pausa_bot_horas > 0 ? cuenta.pausa_bot_horas : porDefecto;
+}
+
+/** El perfil (foto, @usuario) se vuelve a pedir a Meta si tiene más de esto. */
+export const VIGENCIA_PERFIL_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Pide @usuario, nombre y foto a la API de perfil y los guarda en la conversación. Solo si faltan o
+ * tienen más de 24 h (la URL de la foto caduca). Nunca lanza: sin perfil, el panel muestra el ID.
+ */
+export async function refrescarPerfil(
+  deps: Pick<DependenciasChatbot, "repo" | "cliente" | "ahora">,
+  conv: Conversacion,
+  forzar = false,
+): Promise<void> {
+  const ahora = deps.ahora?.() ?? new Date();
+  const ultimo = conv.perfil_actualizado_en ? new Date(conv.perfil_actualizado_en).getTime() : 0;
+  if (!forzar && ahora.getTime() - ultimo < VIGENCIA_PERFIL_MS) return;
+  try {
+    const p = await deps.cliente.obtenerPerfil({ igsid: conv.ig_scoped_id });
+    await deps.repo.actualizarConversacion(conv.id, {
+      ...(p.username ? { username: p.username } : {}),
+      nombre: p.nombre,
+      foto_url: p.foto,
+      sigue_cuenta: p.sigueCuenta,
+      perfil_actualizado_en: ahora.toISOString(),
+    });
+  } catch (error) {
+    console.warn(`[chatbot] no se pudo leer el perfil de ${conv.ig_scoped_id}: ${describirError(error)}`);
+    // Se anota igual para no pedirlo en cada mensaje si Meta no lo da.
+    await deps.repo.actualizarConversacion(conv.id, { perfil_actualizado_en: ahora.toISOString() }).catch(() => {});
+  }
 }
 
 export async function procesarMensaje(evento: EventoMensaje, deps: DependenciasChatbot): Promise<ResultadoMensaje> {
@@ -91,7 +127,7 @@ async function procesarEco(evento: EventoMensaje, deps: DependenciasChatbot): Pr
   });
   if (id === null) return { tipo: "duplicado" };
 
-  const pausadoHasta = horasDespues(ahora(), deps.pausaBotHoras);
+  const pausadoHasta = horasDespues(ahora(), horasDePausa(cuenta, deps.pausaBotHoras));
   await repo.actualizarConversacion(conv.id, {
     bot_pausado_hasta: pausadoHasta,
     ultimo_mensaje_texto: evento.texto ?? "[adjunto]",
@@ -121,6 +157,27 @@ async function procesarEntrante(evento: EventoMensaje, deps: DependenciasChatbot
     fecha,
   });
   if (idEntrante === null) return { tipo: "duplicado" };
+
+  // El perfil se pide a la vez que se responde (no retrasa la respuesta) y se espera al final.
+  const perfil = refrescarPerfil(deps, conv);
+  try {
+    return await responderEntrante(evento, deps, conv, idEntrante, fecha);
+  } finally {
+    await perfil;
+  }
+}
+
+async function responderEntrante(
+  evento: EventoMensaje,
+  deps: DependenciasChatbot,
+  conv: Conversacion,
+  idEntrante: number,
+  fecha: string,
+): Promise<ResultadoMensaje> {
+  const { repo, cuenta, cliente, n8n } = deps;
+  const alertar = deps.alertar ?? sinAlertas;
+  const ahora = () => deps.ahora?.() ?? new Date();
+  const remitente = evento.remitenteId!;
 
   const ultimoUsuario =
     conv.ultimo_mensaje_usuario && conv.ultimo_mensaje_usuario > fecha ? conv.ultimo_mensaje_usuario : fecha;
@@ -153,7 +210,8 @@ async function procesarEntrante(evento: EventoMensaje, deps: DependenciasChatbot
     texto: evento.texto,
     mid: evento.mid,
     fecha,
-    historial: historial.map((m) => ({ direccion: m.direccion, origen: m.origen, texto: m.texto, fecha: m.fecha })),
+    // Para n8n lo que escribiste desde el panel también es "manual" (el contrato no cambia).
+    historial: historial.map((m) => ({ direccion: m.direccion, origen: m.origen === "panel" ? "manual" : m.origen, texto: m.texto, fecha: m.fecha })),
   };
 
   let respuesta: string;
@@ -171,7 +229,7 @@ async function procesarEntrante(evento: EventoMensaje, deps: DependenciasChatbot
 
   const pausarSiPidio = async () => {
     if (pausar) {
-      await repo.actualizarConversacion(conv.id, { bot_pausado_hasta: horasDespues(ahora(), deps.pausaBotHoras) });
+      await repo.actualizarConversacion(conv.id, { bot_pausado_hasta: horasDespues(ahora(), horasDePausa(cuenta, deps.pausaBotHoras)) });
     }
   };
 

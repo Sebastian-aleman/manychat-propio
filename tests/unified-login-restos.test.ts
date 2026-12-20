@@ -13,7 +13,9 @@ function archivos(dir: string): string[] {
   });
 }
 
-const PROHIBIDO = [/graph\.instagram\.com/, /ig_refresh_token/, /instagram_business_/, /["'`/]me\/media/, /\/me\?fields/];
+// instagram_business_* = scopes de Instagram Login. "instagram_business_account" es el campo de la
+// página en la Graph API de Facebook (Facebook Login), que sí se usa al conectar cuentas.
+const PROHIBIDO = [/graph\.instagram\.com/, /ig_refresh_token/, /instagram_business_(?!account)/, /["'`/]me\/media/, /\/me\?fields/];
 
 describe("sin restos de Instagram Login", () => {
   it.each(["lib", "app", "scripts", "proxy.ts"].flatMap((d) => (d.endsWith(".ts") ? [d] : archivos(d))))("%s", (ruta) => {
