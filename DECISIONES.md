@@ -281,3 +281,23 @@ puntos 3, 19, 21, 27 y 58.
     archivo.
 78. **Sin `APP_URL`** se usa `VERCEL_PROJECT_PRODUCTION_URL` (variable de sistema de Vercel). Si no
     hay ninguna, el DM sale sin el link y llega una alerta `envio_fallido` explicándolo.
+
+## Fase 6 (mejoras, fase 1): validaciones de reglas
+
+79. **Choques de palabra clave solo en la app, sin índice único en la base.** Puede haber reglas
+    viejas duplicadas y un índice haría fallar la migración (o obligaría a cambiar datos). Se
+    valida al guardar y al encender; la lista marca las que ya chocan. Se compara la palabra
+    normalizada (sin mayúsculas, acentos ni signos), igual que el motor.
+80. **Qué es error y qué es aviso.** Error = el motor no sabría cuál regla usar (misma palabra y
+    mismo alcance) o el DM saldría con un hueco (`[...]`, variable desconocida, `{link}` sin link,
+    `{archivo}` sin archivo). Aviso = está claro cuál gana (reel sobre global; si una palabra
+    contiene a otra, la del reel y luego la más antigua) o la regla solo manda texto.
+81. **Las validaciones viven en `lib/validar-regla.ts`** (funciones puras) y las usan el editor en
+    vivo (`setCustomValidity`, así el navegador no deja enviar) y la Server Action, que es la que
+    manda. El componente de revisión lee los campos del `<form>`; el formulario sigue siendo de
+    servidor.
+82. **ID de reel manual: solo números.** Pegar el link del reel hacía que la regla nunca se
+    disparara. El motor además ignora espacios alrededor del `reel_id` guardado. Sin `media_id` en
+    el evento solo aplican las reglas globales.
+83. **Corchetes en la respuesta pública** también son error, con las mismas variables válidas.
+

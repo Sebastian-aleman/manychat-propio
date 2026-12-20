@@ -20,7 +20,19 @@ vi.mock("@/lib/supabase/servidor", () => ({
 
 const borrarRegla = vi.fn(async () => {});
 const obtenerRegla = vi.fn(async (): Promise<{ archivo_ruta: string | null } | null> => ({ archivo_ruta: "3/tok/guia.pdf" }));
-vi.mock("@/lib/db/panel", async (original) => ({ ...(await original<typeof import("@/lib/db/panel")>()), borrarRegla, obtenerRegla }));
+type Fila = { id: number; palabra_clave: string; reel_id: string | null; activa: boolean; mensaje: string; link: string | null; respuesta_publica: string | null; archivo_token: string | null };
+let reglasCuenta: Fila[] = [];
+const listarReglas = vi.fn(async () => reglasCuenta);
+const crearRegla = vi.fn(async () => {});
+const actualizarRegla = vi.fn(async () => {});
+vi.mock("@/lib/db/panel", async (original) => ({
+  ...(await original<typeof import("@/lib/db/panel")>()),
+  borrarRegla,
+  obtenerRegla,
+  listarReglas,
+  crearRegla,
+  actualizarRegla,
+}));
 
 const borrados: string[][] = [];
 vi.mock("@/lib/archivos", async (original) => ({
@@ -39,7 +51,7 @@ vi.mock("@/lib/panel", () => ({
 }));
 
 const { requerirAdmin } = await import("@/lib/auth");
-const { eliminarRegla, actualizarReels } = await import("@/app/panel/reglas/acciones");
+const { eliminarRegla, actualizarReels, guardarRegla, alternarRegla } = await import("@/app/panel/reglas/acciones");
 const { updateTag } = await import("next/cache");
 
 function form(datos: Record<string, string>) {
@@ -62,6 +74,9 @@ beforeEach(() => {
   vi.stubEnv("ADMIN_EMAIL", "admin@ejemplo.test");
   claims = { data: { claims: { email: "admin@ejemplo.test" } }, error: null };
   borrarRegla.mockClear();
+  crearRegla.mockClear();
+  actualizarRegla.mockClear();
+  reglasCuenta = [];
   borrados.length = 0;
   vi.mocked(updateTag).mockClear();
 });
@@ -106,6 +121,47 @@ describe("eliminar regla", () => {
   it("con un id inválido no borra nada", async () => {
     for (const id of ["", "abc", "-1", "1.5"]) await destinoDe(eliminarRegla(form({ id })));
     expect(borrarRegla).not.toHaveBeenCalled();
+  });
+});
+
+describe("guardar y encender reglas (validaciones del servidor)", () => {
+  const fila = (o: Partial<Fila>): Fila => ({
+    id: 1, palabra_clave: "guia", reel_id: null, activa: true, mensaje: "Hola {username}", link: null, respuesta_publica: null, archivo_token: null, ...o,
+  });
+
+  it("no guarda una regla global activa con la misma palabra que otra global", async () => {
+    reglasCuenta = [fila({ id: 1 })];
+    const destino = await destinoDe(guardarRegla(form({ palabra_clave: "Guía", mensaje: "Hola {username}", activa: "on", reel_id: "global" })));
+    expect(destino).toMatch(/^\/panel\/reglas\/nueva\?error=/);
+    expect(decodeURIComponent(destino)).toContain("Ya hay otra regla global activa");
+    expect(crearRegla).not.toHaveBeenCalled();
+  });
+
+  it("no guarda un mensaje con corchetes o variables desconocidas", async () => {
+    const destino = await destinoDe(guardarRegla(form({ palabra_clave: "pdf", mensaje: "Toma el [link del PDF] {nombre}", activa: "on" })));
+    expect(decodeURIComponent(destino)).toContain("corchetes");
+    expect(decodeURIComponent(destino)).toContain("{nombre} no es una variable");
+    expect(crearRegla).not.toHaveBeenCalled();
+  });
+
+  it("guarda una regla de reel que coincide con una global y avisa cuál gana", async () => {
+    reglasCuenta = [fila({ id: 1 })];
+    const destino = await destinoDe(
+      guardarRegla(form({ palabra_clave: "guia", mensaje: "Hola {username}", activa: "on", reel_id: "123" })),
+    );
+    expect(crearRegla).toHaveBeenCalled();
+    expect(destino).toMatch(/^\/panel\/reglas\?ok=guardada&aviso=/);
+    expect(decodeURIComponent(destino)).toContain("en este reel gana esta");
+  });
+
+  it("no deja encender una regla que choca con otra activa", async () => {
+    reglasCuenta = [fila({ id: 1 }), fila({ id: 2, activa: false })];
+    const destino = await destinoDe(alternarRegla(form({ id: "2", activa: "1" })));
+    expect(destino).toMatch(/^\/panel\/reglas\?error=/);
+    expect(actualizarRegla).not.toHaveBeenCalled();
+    // Apagarla siempre se puede.
+    await destinoDe(alternarRegla(form({ id: "1", activa: "0" })));
+    expect(actualizarRegla).toHaveBeenCalledWith(dbFalsa, 3, 1, { activa: false });
   });
 });
 

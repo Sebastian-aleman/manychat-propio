@@ -351,6 +351,19 @@ curl -H "Authorization: Bearer $CRON_SECRET" https://TU-DOMINIO/api/cron/revisar
   quitas o cambias el archivo o borras la regla. Para archivos más grandes, usa el campo Link. El reel se elige de la lista de tus
   publicaciones (`GET /{ig_user_id}/media`, con miniatura y caption) o la regla queda global.
   La lista se guarda 5 minutos; si acabas de publicar un reel, usa "Actualizar reels ahora".
+- **Validaciones del editor** (en vivo mientras escribes y otra vez al guardar):
+  - **Errores (no deja guardar):** dos reglas activas con la misma palabra clave (sin mayúsculas
+    ni acentos) en el mismo reel, o dos globales; textos entre corchetes tipo `[link del PDF]`;
+    variables que no sean `{username}`, `{link}` o `{archivo}`; llaves sueltas; `{link}` sin link
+    o `{archivo}` sin archivo; un ID de reel pegado a mano que no sea solo números. Tampoco deja
+    *encender* una regla que choque con otra activa.
+  - **Avisos (sí deja guardar):** una regla de reel con la misma palabra que una global (en ese
+    reel gana la del reel; en los demás, la global); una palabra clave que contiene a otra
+    ("guia" y "guia gratis": se dice cuál gana); una regla sin link, sin archivo y sin variables.
+  - Las reglas guardadas antes de estas validaciones aparecen en la lista con "⚠ Revisar" o
+    "Aviso" y el detalle.
+  - **Filtro por reel:** una regla de un reel solo se dispara en ese reel (nunca en otro ni en
+    comentarios sin `media_id`); las globales, en todos.
 - **Envíos:** log de DMs por comentario, filtrable por reel y estado.
 - **Conversaciones:** último mensaje, estado del bot, botón para pausar/reactivar e historial.
 - **Cuentas:** estado del token, vencimiento y URL de n8n (solo lectura; se cambian con

@@ -16,6 +16,9 @@ export function leerRegla(formData: FormData): DatosRegla | string {
   if (!mensaje) return "Falta el mensaje";
   if (mensaje.length > 1000) return "El mensaje no puede pasar de 1000 caracteres";
   if (link && !/^https?:\/\/\S+$/i.test(link)) return "El link debe empezar con http:// o https://";
+  if (reelManual && !/^\d+$/.test(reelManual)) {
+    return "El ID del reel debe ser solo números (no el link). Elige el reel en la lista si no lo tienes.";
+  }
   const reelId = reelManual ?? (reel && reel !== "global" ? reel : null);
   return {
     palabra_clave: palabra,

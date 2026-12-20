@@ -4,8 +4,9 @@ import { updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { requerirAdmin } from "@/lib/auth";
 import { almacenSupabase, borrarSinFallar, cambiosDeArchivo } from "@/lib/archivos";
-import { actualizarRegla, borrarRegla, crearRegla, obtenerRegla } from "@/lib/db/panel";
+import { actualizarRegla, borrarRegla, crearRegla, listarReglas, obtenerRegla } from "@/lib/db/panel";
 import { leerRegla } from "@/lib/formulario-regla";
+import { revisarChoques, revisarContenido, soloAvisos, soloErrores } from "@/lib/validar-regla";
 import { contextoPanel, tagMedia } from "@/lib/panel";
 
 export async function guardarRegla(formData: FormData): Promise<void> {
@@ -20,14 +21,25 @@ export async function guardarRegla(formData: FormData): Promise<void> {
   const anterior = id ? await obtenerRegla(db, actual.id, id) : null;
   if (id && !anterior) redirect("/panel/reglas");
 
-  // Archivo: se sube antes de guardar; el anterior se borra solo si la regla se guardó bien.
+  // Mismas validaciones que muestra el editor en vivo; aquí son las que mandan.
   const archivo = formData.get("archivo");
+  const archivoNuevo = archivo instanceof File && archivo.size > 0;
+  const quitar = formData.get("quitar_archivo") === "on";
+  const tieneArchivo = archivoNuevo || (Boolean(anterior?.archivo_token) && !quitar);
+  const problemas = [
+    ...revisarContenido({ ...datos, tieneArchivo }),
+    ...revisarChoques({ id, ...datos }, await listarReglas(db, actual.id)),
+  ];
+  const errores = soloErrores(problemas);
+  if (errores.length) redirect(`${volver}?error=${encodeURIComponent(errores.map((e) => e.texto).join("\n"))}`);
+
+  // Archivo: se sube antes de guardar; el anterior se borra solo si la regla se guardó bien.
   const almacen = almacenSupabase(db);
   const cambios = await cambiosDeArchivo({
     cuentaId: actual.id,
     anterior,
     archivo: archivo instanceof File ? archivo : null,
-    quitar: formData.get("quitar_archivo") === "on",
+    quitar,
     almacen,
   });
   if (typeof cambios === "string") redirect(`${volver}?error=${encodeURIComponent(cambios)}`);
@@ -40,14 +52,25 @@ export async function guardarRegla(formData: FormData): Promise<void> {
     throw error;
   }
   await borrarSinFallar(almacen, cambios.borrarDespues);
-  redirect("/panel/reglas?ok=guardada");
+  const avisos = soloAvisos(problemas).map((a) => a.texto);
+  redirect(`/panel/reglas?ok=guardada${avisos.length ? `&aviso=${encodeURIComponent(avisos.join("\n"))}` : ""}`);
 }
 
 export async function alternarRegla(formData: FormData): Promise<void> {
   await requerirAdmin();
   const { db, actual } = await contextoPanel();
   const id = Number(formData.get("id"));
-  if (actual && id) await actualizarRegla(db, actual.id, id, { activa: formData.get("activa") === "1" });
+  const activa = formData.get("activa") === "1";
+  if (actual && id) {
+    if (activa) {
+      // Encender una regla no puede dejar dos activas con la misma palabra en el mismo reel.
+      const reglas = await listarReglas(db, actual.id);
+      const regla = reglas.find((r) => r.id === id);
+      const errores = regla ? soloErrores(revisarChoques({ ...regla, activa: true }, reglas)) : [];
+      if (errores.length) redirect(`/panel/reglas?error=${encodeURIComponent(errores.map((e) => e.texto).join("\n"))}`);
+    }
+    await actualizarRegla(db, actual.id, id, { activa });
+  }
   redirect("/panel/reglas");
 }
 
